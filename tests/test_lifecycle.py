@@ -2305,6 +2305,111 @@ class ManagedSubscriptionLifecycleTest(unittest.TestCase):
         self.assertEqual(fallback_attempt["result_count"], 1)
         self.assertEqual(fallback_attempt["error"], "")
 
+    def test_raw_search_restores_punctuation_and_keeps_other_candidates(self) -> None:
+        for title, query, target, count, initial in (
+            ("nova：新星", "nova:新星", 344519, 71, [325910]),
+            ("你好，我是警察", "你好,我是警察", 335739, 24, []),
+        ):
+            with self.subTest(title=title):
+                raw_calls, detail_calls = [], []
+
+                def raw_search(name, year):
+                    raw_calls.append((name, year))
+                    return [{"tmdb_id": tmdb_id} for tmdb_id in initial + [target]]
+
+                def recognize(tmdbid, cache, **_kwargs):
+                    self.assertFalse(cache)
+                    detail_calls.append(tmdbid)
+                    return types.SimpleNamespace(
+                        tmdb_id=tmdbid, year="2026",
+                        title=title if tmdbid == target else "Novas Narrativas de Caça",
+                        seasons={1: range(count if tmdbid == target else 7)},
+                    )
+
+                self.plugin._tmdb_raw_tv_search = raw_search
+                self.plugin.chain = types.SimpleNamespace(
+                    search_medias=lambda **kwargs: [{"tmdb_id": value} for value in initial],
+                    recognize_media=recognize,
+                )
+                decision, _, attempts = self.plugin._match_tmdb({"title": title, "year": "2026"}, count)
+                self.assertTrue(decision.accepted)
+                self.assertEqual(decision.winner.candidate.tmdb_id, target)
+                self.assertEqual(raw_calls, [(query, "2026")])
+                self.assertEqual(detail_calls, initial + [target])
+                self.assertEqual([a["stage"] for a in attempts], ["mp", "raw"])
+                if initial:
+                    self.assertEqual(decision.alternatives[0].score, 25)
+
+    def test_imdb_miss_and_yearless_search_preserve_douban_total_and_diagnostics(self) -> None:
+        actors = ["钟楚曦", "尹昉", "敖子逸"]
+        self.plugin._resolve_douban = lambda _item: {
+            "id": "36449422", "title": "明日乐园", "year": "2026",
+            "countries": ["中国大陆"], "episodes_count": 18, "actors": actors,
+        }
+        self.plugin._resolve_douban_imdb_id = lambda _info: "tt37626996"
+        self.plugin._tmdb_find_by_imdb_id = lambda _id: {"tv_results": []}
+        self.plugin._tmdb_raw_tv_search = lambda name, year: [] if year else [{"id": 294484}]
+        self.plugin.chain = types.SimpleNamespace(
+            search_medias=lambda **kwargs: [],
+            recognize_media=lambda **kwargs: types.SimpleNamespace(
+                tmdb_id=294484, title="明日乐园", year=None, actors=actors, seasons={1: [1]},
+            ),
+        )
+        created = {}
+        self.plugin._create_subscription = lambda **kwargs: created.update(kwargs) or {"status": "subscribed"}
+        record = self.plugin._process_item(plugin_module.FeedItem("明日乐园", "", douban_id="36449422"))
+        self.assertEqual(record["status"], "subscribed", record)
+        self.assertEqual(created["total_episode"], 18)
+        self.assertEqual(record["candidate"]["title"], "明日乐园")
+        self.assertEqual(record["score"], 80)
+        self.assertEqual(sum(points for _, points in record["score_details"]), 80)
+        self.assertEqual([row.get("stage") for row in record["search_attempts"]],
+                         [None, "mp", "raw", "without_year"])
+        self.assertIsNone(record["search_attempts"][-1]["query_year"])
+
+    def test_raw_no_year_reuses_detail_budget_and_does_not_resolve_ties(self) -> None:
+        self.plugin._candidate_limit = 2
+        self.plugin.chain = types.SimpleNamespace(
+            search_medias=lambda **kwargs: [],
+            recognize_media=lambda tmdbid, **kwargs: types.SimpleNamespace(
+                tmdb_id=tmdbid, title="同名测试", year=None, actors=["甲", "乙", "丙"],
+            ),
+        )
+        self.plugin._tmdb_raw_tv_search = lambda name, year: [] if year else [
+            {"id": tmdb_id} for tmdb_id in (1, 2, 3)
+        ]
+        decision, media, attempts = self.plugin._match_tmdb({
+            "title": "同名测试", "year": "2026", "actors": ["甲", "乙", "丙"],
+        }, 12)
+        self.assertEqual(decision.status, "ambiguous")
+        self.assertEqual(len(media), 2)
+        self.assertTrue(attempts[-1]["limit_reached"])
+
+    def test_raw_search_must_match_parent_not_merely_season_number(self) -> None:
+        self.plugin.chain = types.SimpleNamespace(
+            search_medias=lambda **kwargs: [],
+            recognize_media=lambda **kwargs: types.SimpleNamespace(
+                tmdb_id=1, title="无关作品", seasons={2: range(24)}, season_years={2: "2026"},
+            ),
+        )
+        self.plugin._tmdb_raw_tv_search = lambda name, year: [{"id": 1}]
+        decision, media, _ = self.plugin._match_tmdb({"title": "目标剧 第二季", "year": "2026"}, 24)
+        self.assertFalse(decision.accepted)
+        self.assertFalse(media)
+
+    def test_match_on_initial_search_skips_extra_requests(self) -> None:
+        self.plugin.chain = types.SimpleNamespace(
+            search_medias=lambda **kwargs: [{"id": 343898}],
+            recognize_media=lambda **kwargs: types.SimpleNamespace(
+                tmdb_id=343898, title="一昭成名", year="2026", seasons={1: range(78)},
+            ),
+        )
+        self.plugin._tmdb_raw_tv_search = lambda *_: self.fail("已匹配时不应再查询")
+        decision, _, attempts = self.plugin._match_tmdb({"title": "一昭成名", "year": "2026"}, 78)
+        self.assertTrue(decision.accepted)
+        self.assertEqual(decision.winner.score, 80)
+        self.assertEqual(len(attempts), 1)
+
     def test_raw_tmdb_search_uses_moviepilot_client_and_closes_it(self) -> None:
         calls = []
 

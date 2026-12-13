@@ -27,7 +27,16 @@ const managed = ref([])
 const supplement = ref({})
 const lastRun = ref({})
 const snackbar = ref({ show: false, text: '', color: 'success' })
-const diagnostics = ref({ show: false, title: '', attempts: [] })
+const diagnostics = ref({ show: false, title: '', attempts: [], candidates: [] })
+const queryModes = {
+  imdb_exact: 'IMDb 反查',
+  exact_title: '主标题',
+  original_title: '原标题',
+  alias_title: '别名',
+  base_and_season: '父剧分季',
+  arc_title: '篇章',
+}
+const queryStages = { mp: 'MP', raw: 'TMDB 原始', without_year: 'TMDB 去年份' }
 
 const groups = [
   { title: '全部', value: 'all' },
@@ -52,7 +61,7 @@ const historyHeaders = [
   { title: 'TMDB / 季', key: 'tmdb', width: 130 },
   { title: '时间', key: 'time', minWidth: 190 },
   { title: '原因', key: 'reason', minWidth: 260 },
-  { title: '', key: 'actions', sortable: false, width: 96, align: 'end' },
+  { title: '', key: 'actions', sortable: false, width: 58, align: 'end' },
 ]
 
 const managedHeaders = [
@@ -290,9 +299,16 @@ async function recheck(record) {
 }
 
 function showDiagnostics(record) {
+  const candidates = record.score == null ? [] : [record, ...(record.alternatives || [])]
   diagnostics.value = {
     show: true,
-    title: record.title || 'TMDB 查询诊断',
+    title: record.douban_title || record.title || 'TMDB 查询诊断',
+    summary: `豆瓣 ${record.douban_year || '年份未知'} · ${record.douban_total || '未知'} 集`,
+    reason: record.reason,
+    candidates: candidates.map(row => ({
+      ...row,
+      candidate: row.candidate || { tmdb_id: row.tmdb_id, season: row.season },
+    })),
     attempts: record.search_attempts || [],
   }
 }
@@ -437,11 +453,25 @@ onMounted(() => {
           class="history-table"
         >
           <template #item.title="{ item }">
-            <div class="title-cell">
-              <div>{{ item.douban_title || item.title }}</div>
-              <div v-if="item.douban_id" class="text-caption text-medium-emphasis">
-                豆瓣 {{ item.douban_id }}
+            <div class="title-cell d-flex align-center ga-2">
+              <div>
+                <div>{{ item.douban_title || item.title }}</div>
+                <div v-if="item.douban_id" class="text-caption text-medium-emphasis">
+                  豆瓣 {{ item.douban_id }}
+                </div>
               </div>
+              <VTooltip v-if="item.search_attempts?.length" text="TMDB 查询诊断">
+                <template #activator="{ props: tooltipProps }">
+                  <VBtn
+                    v-bind="tooltipProps"
+                    icon="mdi-text-search"
+                    aria-label="TMDB 查询诊断"
+                    size="small"
+                    variant="text"
+                    @click="showDiagnostics(item)"
+                  />
+                </template>
+              </VTooltip>
             </div>
           </template>
           <template #item.status="{ item }">
@@ -454,17 +484,6 @@ onMounted(() => {
           </template>
           <template #item.actions="{ item }">
             <div class="row-actions">
-              <VTooltip v-if="item.search_attempts?.length" text="TMDB 查询诊断">
-                <template #activator="{ props: tooltipProps }">
-                  <VBtn
-                    v-bind="tooltipProps"
-                    icon="mdi-text-search"
-                    size="small"
-                    variant="text"
-                    @click="showDiagnostics(item)"
-                  />
-                </template>
-              </VTooltip>
               <VTooltip v-if="item.retryable" text="重试">
                 <template #activator="{ props: tooltipProps }">
                   <VBtn
@@ -541,7 +560,7 @@ onMounted(() => {
       </VWindowItem>
     </VWindow>
 
-    <VDialog v-model="diagnostics.show" max-width="860">
+    <VDialog v-model="diagnostics.show" max-width="940" scrollable>
       <VCard>
         <VToolbar density="compact" color="transparent">
           <div class="text-subtitle-1 ms-4 diagnostics-title">
@@ -551,28 +570,58 @@ onMounted(() => {
           <VBtn icon="mdi-close" variant="text" @click="diagnostics.show = false" />
         </VToolbar>
         <VDivider />
-        <VTable density="compact" class="diagnostics-table">
-          <thead>
-            <tr>
-              <th>查询词</th>
-              <th>模式</th>
-              <th>结果</th>
-              <th>详情</th>
-              <th>请求</th>
-              <th>错误</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(attempt, index) in diagnostics.attempts" :key="index">
-              <td>{{ attempt.query }}</td>
-              <td>{{ attempt.mode }}</td>
-              <td>{{ attempt.result_count }}</td>
-              <td>{{ attempt.hydrated_count }}</td>
-              <td>{{ attempt.request_count }}</td>
-              <td class="error-cell">{{ attempt.error || '-' }}</td>
-            </tr>
-          </tbody>
-        </VTable>
+        <VCardText class="pa-4">
+          <div class="text-body-2">{{ diagnostics.summary }}</div>
+          <div class="text-body-2 text-medium-emphasis">{{ diagnostics.reason }}</div>
+          <section v-for="(row, index) in diagnostics.candidates" :key="index" class="score-item">
+            <div class="d-flex flex-wrap align-center ga-2">
+              <strong>{{ index === 0 ? '最高候选' : `备选 ${index}` }} · {{ row.score }} 分</strong>
+              <span>{{ row.candidate.title || row.candidate.original_title || '未记录剧名' }}</span>
+              <span class="text-caption">
+                TMDB {{ row.candidate.tmdb_id }} / S{{ String(row.candidate.season).padStart(2, '0') }}
+              </span>
+            </div>
+            <div class="text-caption text-medium-emphasis">
+              首播 {{ row.candidate.year || '未知' }} · 季年份 {{ row.candidate.season_year || '未知' }}
+              · 本季 {{ row.candidate.season_episode_count ?? '未知' }} 集
+              · 身份 {{ row.identity_score }} 分 / 结构 {{ row.structure_score }} 分
+            </div>
+            <div v-if="row.score_details?.length" class="d-flex flex-wrap ga-2 mt-1">
+              <span v-for="([label, points], i) in row.score_details" :key="i" class="text-caption">
+                {{ label }} <b :class="points < 0 ? 'text-error' : 'text-primary'">{{ points > 0 ? '+' : '' }}{{ points }}</b>
+              </span>
+            </div>
+            <div v-else class="text-caption">{{ row.evidence?.join('、') || '旧记录未保存评分明细' }}</div>
+          </section>
+          <h4 class="mt-4 mb-2">查询过程</h4>
+          <VTable density="compact" class="diagnostics-table">
+            <thead>
+              <tr>
+                <th>查询词</th>
+                <th>模式</th>
+                <th>年份</th>
+                <th>结果</th>
+                <th>详情</th>
+                <th>请求</th>
+                <th>说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(attempt, index) in diagnostics.attempts" :key="index">
+                <td>{{ attempt.query }}</td>
+                <td>
+                  {{ queryModes[attempt.mode] || attempt.mode }}
+                  <div class="text-caption">{{ queryStages[attempt.stage] || (attempt.raw_fallback ? 'TMDB 原始' : '') }}</div>
+                </td>
+                <td>{{ attempt.query_year === null ? '不限' : attempt.query_year || '-' }}</td>
+                <td>{{ attempt.result_count }}</td>
+                <td>{{ attempt.hydrated_count }}</td>
+                <td>{{ attempt.request_count }}</td>
+                <td class="error-cell">{{ attempt.error || (attempt.limit_reached ? '已达候选详情上限' : '-') }}</td>
+              </tr>
+            </tbody>
+          </VTable>
+        </VCardText>
       </VCard>
     </VDialog>
 
@@ -696,7 +745,7 @@ onMounted(() => {
 
 .row-actions {
   justify-content: flex-end;
-  min-width: 80px;
+  min-width: 36px;
 }
 
 .supplement-status {
@@ -712,6 +761,13 @@ onMounted(() => {
 
 .diagnostics-table {
   overflow-x: auto;
+}
+
+.score-item {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  overflow-wrap: anywhere;
 }
 
 .error-cell {

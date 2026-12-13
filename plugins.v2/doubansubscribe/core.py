@@ -109,10 +109,12 @@ class ScoredCandidate:
     structure_score: int
     score: int
     evidence: Tuple[str, ...] = ()
+    score_details: Tuple[Tuple[str, int], ...] = ()
 
     def to_dict(self) -> Dict[str, Any]:
         result = asdict(self)
-        result["candidate"] = asdict(self.candidate)
+        result["evidence"] = list(self.evidence)
+        result["score_details"] = list(self.score_details)
         return result
 
 
@@ -581,9 +583,8 @@ def _normalized_set(values: Iterable[Any]) -> set:
 
 def score_candidate(source: Dict[str, Any], candidate: TmdbCandidate) -> ScoredCandidate:
     """Score work identity and season structure as separate evidence groups."""
-    identity_score = 0
-    structure_score = 0
-    evidence: List[str] = []
+    identity: List[Tuple[str, int]] = []
+    structure: List[Tuple[str, int]] = []
     source_title = normalize_title(source.get("title") or "")
     source_original = normalize_title(source.get("original_title") or "")
     source_aliases = _normalized_set(source.get("aliases") or [])
@@ -592,122 +593,108 @@ def score_candidate(source: Dict[str, Any], candidate: TmdbCandidate) -> ScoredC
     )
 
     title_exact = bool(source_title and source_title in candidate_titles)
-    if title_exact:
-        identity_score += 35
-        evidence.append("主标题一致")
-    if source_original and source_original != source_title and source_original in candidate_titles:
-        identity_score += 25
-        evidence.append("原标题一致")
-    if source_aliases.intersection(candidate_titles):
-        identity_score += 25
-        evidence.append("别名一致")
-
+    primary_exact = bool(source_title and source_title in _normalized_set(
+        (candidate.title, candidate.original_title)
+    ))
+    seasonal = candidate.mode in {"base_and_season", "arc_title"}
     source_year = _year_number(source.get("year"))
-    candidate_year = _year_number(candidate.year)
+    # A missing season date is unknown, not the premiere date of the parent.
+    candidate_year = _year_number(candidate.season_year if seasonal else candidate.year)
     year_exact = bool(source_year and candidate_year == source_year)
-    if candidate.mode != "base_and_season":
+    year_conflict = bool(source_year and candidate_year and abs(source_year - candidate_year) > 1)
+    missing_premiere = not seasonal and source_year and not candidate_year and not candidate.imdb_exact
+    if title_exact:
+        identity.append(("主标题一致", 35))
+    # Without a premiere year, multiple translations alone must not reach 80.
+    if source_original and source_original != source_title and source_original in candidate_titles \
+            and not (missing_premiere and identity):
+        identity.append(("原标题一致", 25))
+    if source_aliases.intersection(candidate_titles) and not (missing_premiere and identity):
+        identity.append(("别名一致", 25))
+
+    if not seasonal:
         if year_exact:
-            identity_score += 25
-            evidence.append("作品年份一致")
-        elif source_year and candidate_year and abs(source_year - candidate_year) > 1:
-            identity_score -= 40
-            evidence.append("作品年份冲突")
+            identity.append(("作品年份一致", 25))
+        elif year_conflict:
+            identity.append(("作品年份冲突", -40))
 
     source_actors = _normalized_set(source.get("actors") or [])
-    actor_overlap = source_actors.intersection(_normalized_set(candidate.actors))
+    candidate_actors = _normalized_set(candidate.actors)
+    actor_overlap = source_actors.intersection(candidate_actors)
     if len(actor_overlap) >= 2:
-        identity_score += 15
-        evidence.append("主要演员重合")
+        identity.append(("主要演员重合", 15))
     elif len(actor_overlap) == 1:
-        identity_score += 8
-        evidence.append("演员部分重合")
+        identity.append(("演员部分重合", 8))
     source_directors = _normalized_set(source.get("directors") or [])
-    if source_directors.intersection(_normalized_set(candidate.directors)):
-        identity_score += 10
-        evidence.append("主创重合")
+    candidate_directors = _normalized_set(candidate.directors)
+    director_overlap = source_directors.intersection(candidate_directors)
+    if director_overlap:
+        identity.append(("主创重合", 10))
 
-    if title_exact and year_exact and len(actor_overlap) >= 2:
-        identity_score += 5
-        evidence.append("标题年份及主要演员形成强身份组合")
+    source_total = _positive_int(source.get("total_episode"))
+    if not seasonal and title_exact:
+        if year_exact and len(actor_overlap) >= 2:
+            identity.append(("标题年份及主要演员形成强身份组合", 5))
+        if primary_exact and year_exact and source_total and source_total == candidate.season_episode_count:
+            if (len(source_actors) >= 2 and len(candidate_actors) >= 2 and not actor_overlap) or (
+                source_directors and candidate_directors and not director_overlap
+            ):
+                structure.append(("同集数但演员或导演冲突，不加分", 0))
+            else:
+                structure.append(("同名同年且总集数一致", 20))
+        if primary_exact and missing_premiere:
+            if len(actor_overlap) >= 3 or (len(actor_overlap) >= 2 and director_overlap):
+                identity.append(("无首播年份，主标题及多名演职员交叉验证", 30))
 
     if candidate.imdb_exact:
-        identity_score += 100
-        evidence.append("IMDb ID 精确关联")
-        if source_year and candidate_year and abs(source_year - candidate_year) > 1:
-            identity_score -= 100
-            evidence.append("IMDb 候选年份严重冲突")
+        identity.append(("IMDb ID 精确关联", 100))
+        if year_conflict:
+            identity.append(("IMDb 候选年份严重冲突", -100))
 
     if candidate.mode == "arc_title":
         hypothesis_title = normalize_title(candidate.hypothesis_title)
         if hypothesis_title and hypothesis_title in candidate_titles:
-            identity_score += 35
-            evidence.append("篇章主剧标题一致")
+            identity.append(("篇章主剧标题一致", 35))
         arc_score = arc_name_match_score(candidate.arc_title, candidate.season_name)
         if arc_score:
-            structure_score += arc_score
-            evidence.append("TMDB 分季名与篇章名一致")
+            structure.append(("TMDB 分季名与篇章名一致", arc_score))
         else:
-            structure_score -= 100
-            evidence.append("TMDB 分季名与篇章名不一致")
-        season_year = _year_number(candidate.season_year)
-        if source_year and season_year == source_year:
-            structure_score += 30
-            evidence.append("季度年份一致")
-        elif source_year and season_year and abs(source_year - season_year) <= 1:
-            structure_score += 10
-            evidence.append("季度年份接近")
-        source_total = _positive_int(source.get("total_episode"))
-        if source_total and candidate.season_episode_count == source_total:
-            structure_score += 25
-            evidence.append("季度集数一致")
-        elif source_total and candidate.season_episode_count is not None \
-                and abs(candidate.season_episode_count - source_total) <= 1:
-            structure_score += 10
-            evidence.append("季度集数接近")
+            structure.append(("TMDB 分季名与篇章名不一致", -100))
     elif candidate.mode == "base_and_season":
-        structure_score += 50 if candidate.strength == "strong" else 5
-        evidence.append("明确季度标题" if candidate.strength == "strong" else "弱季度标题候选")
+        structure.append(("明确季度标题", 50) if candidate.strength == "strong" else ("弱季度标题候选", 5))
         hypothesis_title = normalize_title(candidate.hypothesis_title)
         if hypothesis_title and hypothesis_title in candidate_titles:
-            structure_score += 20
-            evidence.append("基础剧存在")
+            structure.append(("基础剧存在", 20))
         if candidate.season_episode_count is None:
-            structure_score -= 100
-            evidence.append("TMDB 不存在目标季度")
+            structure.append(("TMDB 不存在目标季度", -100))
         else:
-            structure_score += 30
-            evidence.append("TMDB 存在目标季度")
-        season_year = _year_number(candidate.season_year)
-        if source_year and season_year == source_year:
-            structure_score += 30
-            evidence.append("季度年份一致")
-        elif source_year and season_year:
-            difference = abs(source_year - season_year)
-            if difference <= 1:
-                structure_score += 10
-                evidence.append("季度年份接近")
-            else:
-                structure_score -= 30
-                evidence.append("季度年份冲突")
-        source_total = _positive_int(source.get("total_episode"))
+            structure.append(("TMDB 存在目标季度", 30))
+        if source_title and source_title in candidate_titles and source_title != hypothesis_title:
+            structure.append(("TMDB 别名包含完整续季标题", 20))
+
+    if seasonal:
+        if year_exact:
+            structure.append(("季度年份一致", 30))
+        elif year_conflict:
+            structure.append(("季度年份冲突", -30))
+        elif source_year and candidate_year:
+            structure.append(("季度年份接近", 10))
         if source_total and candidate.season_episode_count == source_total:
-            structure_score += 25
-            evidence.append("季度集数一致")
+            structure.append(("季度集数一致", 25))
         elif source_total and candidate.season_episode_count is not None \
                 and abs(candidate.season_episode_count - source_total) <= 1:
-            structure_score += 10
-            evidence.append("季度集数接近")
-        if source_title and source_title in candidate_titles and source_title != hypothesis_title:
-            structure_score += 20
-            evidence.append("TMDB 别名包含完整续季标题")
+            structure.append(("季度集数接近", 10))
 
-    total = identity_score + structure_score
+    identity_score = sum(points for _, points in identity)
+    structure_score = sum(points for _, points in structure)
+    details = tuple(identity + structure)
     return ScoredCandidate(
         candidate=candidate,
         identity_score=identity_score,
         structure_score=structure_score,
-        score=total,
-        evidence=tuple(evidence),
+        score=identity_score + structure_score,
+        evidence=tuple(label for label, _ in details),
+        score_details=details,
     )
 
 

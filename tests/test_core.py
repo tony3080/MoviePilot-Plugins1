@@ -260,6 +260,65 @@ class CandidateScoringTest(unittest.TestCase):
         self.assertIn("IMDb 候选年份严重冲突", scored.evidence)
         self.assertFalse(decision.accepted)
 
+    def test_title_year_and_total_bonus_needs_all_three_without_conflict(self) -> None:
+        source = {"title": "一昭成名", "year": "2026", "total_episode": 78,
+                  "actors": ["甲", "乙"], "directors": ["张导"]}
+        fields = dict(tmdb_id=343898, title="一昭成名", year="2026", season_episode_count=78)
+        winner = core.score_candidate(source, core.TmdbCandidate(**fields))
+        self.assertEqual(winner.score, 80)
+        self.assertEqual(sum(points for _, points in winner.score_details), winner.score)
+        for changes in ({"year": None}, {"year": "2025"}, {"title": "别的作品"},
+                        {"actors": ("丙", "丁")}, {"directors": ("李导",)},
+                        {"season_episode_count": 77}, {"season_episode_count": None}):
+            with self.subTest(changes=changes):
+                scored = core.score_candidate(source, core.TmdbCandidate(**{**fields, **changes}))
+                self.assertFalse(core.choose_match([scored]).accepted)
+        other = core.score_candidate(source, core.TmdbCandidate(**{**fields, "tmdb_id": 2}))
+        self.assertEqual(core.choose_match([winner, other]).status, "ambiguous")
+
+    def test_unknown_year_cross_checks_cast_and_director(self) -> None:
+        source = {"title": "明日乐园", "year": "2026", "total_episode": 18,
+                  "actors": ["钟楚曦", "尹昉", "敖子逸"], "directors": ["示例导演"]}
+        for count, directors, expected in (
+            (1, ("示例导演",), False), (2, (), False),
+            (2, ("示例导演",), True), (3, (), True),
+        ):
+            with self.subTest(count=count, directors=directors):
+                candidate = core.TmdbCandidate(
+                    294484, "明日乐园", season_episode_count=1,
+                    actors=tuple(source["actors"][:count]), directors=directors,
+                )
+                scored = core.score_candidate(source, candidate)
+                self.assertEqual(core.choose_match([scored]).accepted, expected)
+                self.assertNotIn("作品年份一致", scored.evidence)
+
+    def test_missing_premiere_cannot_stack_translated_names_to_reach_threshold(self) -> None:
+        source = {"title": "明日乐园", "year": "2026", "original_title": "明日樂園",
+                  "aliases": ["Us in Wonderland"]}
+        candidate = core.TmdbCandidate(294484, "明日乐园", original_title="明日樂園",
+                                       names=("Us in Wonderland",))
+        scored = core.score_candidate(source, candidate)
+        self.assertEqual(scored.score, 35)
+        self.assertFalse(core.choose_match([scored]).accepted)
+
+    def test_season_and_arc_imdb_use_only_target_year(self) -> None:
+        for mode in ("base_and_season", "arc_title"):
+            for season_year in ("2026", None, "2020"):
+                with self.subTest(mode=mode, season_year=season_year):
+                    candidate = core.TmdbCandidate(
+                        1, "示例剧", year="2018", season=3, season_year=season_year,
+                        season_episode_count=20, mode=mode, strength="weak",
+                        hypothesis_title="示例剧", arc_title="归来篇",
+                        season_name="归来篇", imdb_exact=True,
+                    )
+                    source = {"title": "示例剧3", "year": "2026", "total_episode": 24}
+                    scored = core.score_candidate(source, candidate)
+                    self.assertNotIn("作品年份冲突", scored.evidence)
+                    self.assertEqual("IMDb 候选年份严重冲突" in scored.evidence, season_year == "2020")
+                    self.assertEqual("季度年份一致" in scored.evidence, season_year == "2026")
+                    if season_year != "2020":
+                        self.assertTrue(core.choose_match([scored]).accepted)
+
     def test_close_top_candidates_are_not_accepted(self) -> None:
         candidates = [
             core.TmdbCandidate(

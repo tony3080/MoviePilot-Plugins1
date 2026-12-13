@@ -11,6 +11,7 @@ PACKAGE_PATH = ROOT / "package.v2.json"
 PLUGIN_ID = "DoubanSubscribe"
 PLUGIN_DIR = ROOT / "plugins.v2" / PLUGIN_ID.lower()
 INIT_PATH = PLUGIN_DIR / "__init__.py"
+CONFIG_PATH = PLUGIN_DIR / "src" / "components" / "Config.vue"
 
 
 def class_attributes(path: Path, class_name: str) -> dict:
@@ -108,12 +109,22 @@ class RepositoryContractTest(unittest.TestCase):
         self.assertIn("ChainEventType.SubscribeCompletionCheck", source)
         self.assertIn('== PLUGIN_USERNAME', source)
         self.assertIn('"state": "S"', source)
-        self.assertIn('"model": "confirmation_days"', source)
-        self.assertIn('"model": "minimum_year"', source)
-        self.assertIn('"model": "media_categories"', source)
-        self.assertIn('"model": "notify_subscription"', source)
-        self.assertNotIn('"model": "minimum_score"', source)
-        self.assertNotIn('"model": "minimum_margin"', source)
+        config = CONFIG_PATH.read_text(encoding="utf-8")
+        self.assertIn('v-model.number="config.confirmation_days"', config)
+        self.assertIn('v-model.number="config.minimum_year"', config)
+        self.assertIn('v-model="config.media_categories"', config)
+        self.assertIn('v-model="config.notify_subscription"', config)
+        self.assertNotIn("minimum_score", config)
+        self.assertNotIn("minimum_margin", config)
+        for key in ("confirmation_days", "minimum_year", "media_categories", "notify_subscription"):
+            self.assertIn(f'config.get("{key}"', source)
+
+    def test_diagnostics_show_scores_and_legacy_evidence(self) -> None:
+        page = (CONFIG_PATH.parent / "Page.vue").read_text(encoding="utf-8")
+        self.assertIn('aria-label="TMDB 查询诊断"', page)
+        for field in ("row.score_details", "row.evidence", "row.candidate.title",
+                      "record.alternatives", "attempt.query_year", "attempt.stage"):
+            self.assertIn(field, page)
 
     def test_detail_page_uses_official_vue_render_mode(self) -> None:
         source = INIT_PATH.read_text(encoding="utf-8")
@@ -210,7 +221,8 @@ class RepositoryContractTest(unittest.TestCase):
         source = INIT_PATH.read_text(encoding="utf-8")
         self.assertIn('DAILY_SUPPLEMENT_SNAPSHOT_CRON = "0 8 * * *"', source)
         self.assertIn("SUPPLEMENT_SEARCH_INTERVAL_SECONDS = 120", source)
-        self.assertIn('"model": "supplement_cron"', source)
+        self.assertIn('v-model="config.supplement_cron"', CONFIG_PATH.read_text(encoding="utf-8"))
+        self.assertIn('config.get("supplement_cron"', source)
         self.assertIn('"id": "DoubanSubscribe.SupplementSnapshot"', source)
         self.assertIn('"id": "DoubanSubscribe.SupplementSearch"', source)
         self.assertIn('SubscribeOper().list(state="N,R,P")', source)

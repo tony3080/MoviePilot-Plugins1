@@ -1,7 +1,7 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
 import { _ as _export_sfc } from './_plugin-vue_export-helper-pcqpp-6-.js';
 
-const {createElementVNode:_createElementVNode,resolveComponent:_resolveComponent,createVNode:_createVNode,mergeProps:_mergeProps,withCtx:_withCtx,createTextVNode:_createTextVNode,withKeys:_withKeys,renderList:_renderList,Fragment:_Fragment,openBlock:_openBlock,createElementBlock:_createElementBlock,toDisplayString:_toDisplayString,createCommentVNode:_createCommentVNode,createBlock:_createBlock} = await importShared('vue');
+const {createElementVNode:_createElementVNode,resolveComponent:_resolveComponent,createVNode:_createVNode,mergeProps:_mergeProps,withCtx:_withCtx,createTextVNode:_createTextVNode,withKeys:_withKeys,renderList:_renderList,Fragment:_Fragment,openBlock:_openBlock,createElementBlock:_createElementBlock,toDisplayString:_toDisplayString,createCommentVNode:_createCommentVNode,createBlock:_createBlock,normalizeClass:_normalizeClass} = await importShared('vue');
 
 
 const _hoisted_1 = { class: "page-root" };
@@ -9,7 +9,7 @@ const _hoisted_2 = { class: "history-tools" };
 const _hoisted_3 = { class: "search-row" };
 const _hoisted_4 = { class: "filter-row" };
 const _hoisted_5 = { class: "text-body-2 text-medium-emphasis result-count" };
-const _hoisted_6 = { class: "title-cell" };
+const _hoisted_6 = { class: "title-cell d-flex align-center ga-2" };
 const _hoisted_7 = {
   key: 0,
   class: "text-caption text-medium-emphasis"
@@ -22,7 +22,21 @@ const _hoisted_11 = {
   class: "text-caption text-medium-emphasis"
 };
 const _hoisted_12 = { class: "text-subtitle-1 ms-4 diagnostics-title" };
-const _hoisted_13 = { class: "error-cell" };
+const _hoisted_13 = { class: "text-body-2" };
+const _hoisted_14 = { class: "text-body-2 text-medium-emphasis" };
+const _hoisted_15 = { class: "d-flex flex-wrap align-center ga-2" };
+const _hoisted_16 = { class: "text-caption" };
+const _hoisted_17 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_18 = {
+  key: 0,
+  class: "d-flex flex-wrap ga-2 mt-1"
+};
+const _hoisted_19 = {
+  key: 1,
+  class: "text-caption"
+};
+const _hoisted_20 = { class: "text-caption" };
+const _hoisted_21 = { class: "error-cell" };
 
 const {computed,onMounted,ref,watch} = await importShared('vue');
 
@@ -60,7 +74,16 @@ const managed = ref([]);
 const supplement = ref({});
 const lastRun = ref({});
 const snackbar = ref({ show: false, text: '', color: 'success' });
-const diagnostics = ref({ show: false, title: '', attempts: [] });
+const diagnostics = ref({ show: false, title: '', attempts: [], candidates: [] });
+const queryModes = {
+  imdb_exact: 'IMDb 反查',
+  exact_title: '主标题',
+  original_title: '原标题',
+  alias_title: '别名',
+  base_and_season: '父剧分季',
+  arc_title: '篇章',
+};
+const queryStages = { mp: 'MP', raw: 'TMDB 原始', without_year: 'TMDB 去年份' };
 
 const groups = [
   { title: '全部', value: 'all' },
@@ -85,7 +108,7 @@ const historyHeaders = [
   { title: 'TMDB / 季', key: 'tmdb', width: 130 },
   { title: '时间', key: 'time', minWidth: 190 },
   { title: '原因', key: 'reason', minWidth: 260 },
-  { title: '', key: 'actions', sortable: false, width: 96, align: 'end' },
+  { title: '', key: 'actions', sortable: false, width: 58, align: 'end' },
 ];
 
 const managedHeaders = [
@@ -323,9 +346,16 @@ async function recheck(record) {
 }
 
 function showDiagnostics(record) {
+  const candidates = record.score == null ? [] : [record, ...(record.alternatives || [])];
   diagnostics.value = {
     show: true,
-    title: record.title || 'TMDB 查询诊断',
+    title: record.douban_title || record.title || 'TMDB 查询诊断',
+    summary: `豆瓣 ${record.douban_year || '年份未知'} · ${record.douban_total || '未知'} 集`,
+    reason: record.reason,
+    candidates: candidates.map(row => ({
+      ...row,
+      candidate: row.candidate || { tmdb_id: row.tmdb_id, season: row.season },
+    })),
     attempts: record.search_attempts || [],
   };
 }
@@ -365,6 +395,7 @@ return (_ctx, _cache) => {
   const _component_VAlert = _resolveComponent("VAlert");
   const _component_VWindow = _resolveComponent("VWindow");
   const _component_VTable = _resolveComponent("VTable");
+  const _component_VCardText = _resolveComponent("VCardText");
   const _component_VCard = _resolveComponent("VCard");
   const _component_VDialog = _resolveComponent("VDialog");
   const _component_VSnackbar = _resolveComponent("VSnackbar");
@@ -535,9 +566,28 @@ return (_ctx, _cache) => {
             }, {
               "item.title": _withCtx(({ item }) => [
                 _createElementVNode("div", _hoisted_6, [
-                  _createElementVNode("div", null, _toDisplayString(item.douban_title || item.title), 1),
-                  (item.douban_id)
-                    ? (_openBlock(), _createElementBlock("div", _hoisted_7, " 豆瓣 " + _toDisplayString(item.douban_id), 1))
+                  _createElementVNode("div", null, [
+                    _createElementVNode("div", null, _toDisplayString(item.douban_title || item.title), 1),
+                    (item.douban_id)
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_7, " 豆瓣 " + _toDisplayString(item.douban_id), 1))
+                      : _createCommentVNode("", true)
+                  ]),
+                  (item.search_attempts?.length)
+                    ? (_openBlock(), _createBlock(_component_VTooltip, {
+                        key: 0,
+                        text: "TMDB 查询诊断"
+                      }, {
+                        activator: _withCtx(({ props: tooltipProps }) => [
+                          _createVNode(_component_VBtn, _mergeProps(tooltipProps, {
+                            icon: "mdi-text-search",
+                            "aria-label": "TMDB 查询诊断",
+                            size: "small",
+                            variant: "text",
+                            onClick: $event => (showDiagnostics(item))
+                          }), null, 16, ["onClick"])
+                        ]),
+                        _: 2
+                      }, 1024))
                     : _createCommentVNode("", true)
                 ])
               ]),
@@ -558,25 +608,9 @@ return (_ctx, _cache) => {
               ]),
               "item.actions": _withCtx(({ item }) => [
                 _createElementVNode("div", _hoisted_8, [
-                  (item.search_attempts?.length)
-                    ? (_openBlock(), _createBlock(_component_VTooltip, {
-                        key: 0,
-                        text: "TMDB 查询诊断"
-                      }, {
-                        activator: _withCtx(({ props: tooltipProps }) => [
-                          _createVNode(_component_VBtn, _mergeProps(tooltipProps, {
-                            icon: "mdi-text-search",
-                            size: "small",
-                            variant: "text",
-                            onClick: $event => (showDiagnostics(item))
-                          }), null, 16, ["onClick"])
-                        ]),
-                        _: 2
-                      }, 1024))
-                    : _createCommentVNode("", true),
                   (item.retryable)
                     ? (_openBlock(), _createBlock(_component_VTooltip, {
-                        key: 1,
+                        key: 0,
                         text: "重试"
                       }, {
                         activator: _withCtx(({ props: tooltipProps }) => [
@@ -676,7 +710,8 @@ return (_ctx, _cache) => {
     _createVNode(_component_VDialog, {
       modelValue: diagnostics.value.show,
       "onUpdate:modelValue": _cache[10] || (_cache[10] = $event => ((diagnostics.value.show) = $event)),
-      "max-width": "860"
+      "max-width": "940",
+      scrollable: ""
     }, {
       default: _withCtx(() => [
         _createVNode(_component_VCard, null, {
@@ -697,33 +732,74 @@ return (_ctx, _cache) => {
               _: 1
             }),
             _createVNode(_component_VDivider),
-            _createVNode(_component_VTable, {
-              density: "compact",
-              class: "diagnostics-table"
-            }, {
+            _createVNode(_component_VCardText, { class: "pa-4" }, {
               default: _withCtx(() => [
-                _cache[17] || (_cache[17] = _createElementVNode("thead", null, [
-                  _createElementVNode("tr", null, [
-                    _createElementVNode("th", null, "查询词"),
-                    _createElementVNode("th", null, "模式"),
-                    _createElementVNode("th", null, "结果"),
-                    _createElementVNode("th", null, "详情"),
-                    _createElementVNode("th", null, "请求"),
-                    _createElementVNode("th", null, "错误")
-                  ])
-                ], -1)),
-                _createElementVNode("tbody", null, [
-                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(diagnostics.value.attempts, (attempt, index) => {
-                    return (_openBlock(), _createElementBlock("tr", { key: index }, [
-                      _createElementVNode("td", null, _toDisplayString(attempt.query), 1),
-                      _createElementVNode("td", null, _toDisplayString(attempt.mode), 1),
-                      _createElementVNode("td", null, _toDisplayString(attempt.result_count), 1),
-                      _createElementVNode("td", null, _toDisplayString(attempt.hydrated_count), 1),
-                      _createElementVNode("td", null, _toDisplayString(attempt.request_count), 1),
-                      _createElementVNode("td", _hoisted_13, _toDisplayString(attempt.error || '-'), 1)
-                    ]))
-                  }), 128))
-                ])
+                _createElementVNode("div", _hoisted_13, _toDisplayString(diagnostics.value.summary), 1),
+                _createElementVNode("div", _hoisted_14, _toDisplayString(diagnostics.value.reason), 1),
+                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(diagnostics.value.candidates, (row, index) => {
+                  return (_openBlock(), _createElementBlock("section", {
+                    key: index,
+                    class: "score-item"
+                  }, [
+                    _createElementVNode("div", _hoisted_15, [
+                      _createElementVNode("strong", null, _toDisplayString(index === 0 ? '最高候选' : `备选 ${index}`) + " · " + _toDisplayString(row.score) + " 分", 1),
+                      _createElementVNode("span", null, _toDisplayString(row.candidate.title || row.candidate.original_title || '未记录剧名'), 1),
+                      _createElementVNode("span", _hoisted_16, " TMDB " + _toDisplayString(row.candidate.tmdb_id) + " / S" + _toDisplayString(String(row.candidate.season).padStart(2, '0')), 1)
+                    ]),
+                    _createElementVNode("div", _hoisted_17, " 首播 " + _toDisplayString(row.candidate.year || '未知') + " · 季年份 " + _toDisplayString(row.candidate.season_year || '未知') + " · 本季 " + _toDisplayString(row.candidate.season_episode_count ?? '未知') + " 集 · 身份 " + _toDisplayString(row.identity_score) + " 分 / 结构 " + _toDisplayString(row.structure_score) + " 分 ", 1),
+                    (row.score_details?.length)
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_18, [
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(row.score_details, ([label, points], i) => {
+                            return (_openBlock(), _createElementBlock("span", {
+                              key: i,
+                              class: "text-caption"
+                            }, [
+                              _createTextVNode(_toDisplayString(label) + " ", 1),
+                              _createElementVNode("b", {
+                                class: _normalizeClass(points < 0 ? 'text-error' : 'text-primary')
+                              }, _toDisplayString(points > 0 ? '+' : '') + _toDisplayString(points), 3)
+                            ]))
+                          }), 128))
+                        ]))
+                      : (_openBlock(), _createElementBlock("div", _hoisted_19, _toDisplayString(row.evidence?.join('、') || '旧记录未保存评分明细'), 1))
+                  ]))
+                }), 128)),
+                _cache[18] || (_cache[18] = _createElementVNode("h4", { class: "mt-4 mb-2" }, "查询过程", -1)),
+                _createVNode(_component_VTable, {
+                  density: "compact",
+                  class: "diagnostics-table"
+                }, {
+                  default: _withCtx(() => [
+                    _cache[17] || (_cache[17] = _createElementVNode("thead", null, [
+                      _createElementVNode("tr", null, [
+                        _createElementVNode("th", null, "查询词"),
+                        _createElementVNode("th", null, "模式"),
+                        _createElementVNode("th", null, "年份"),
+                        _createElementVNode("th", null, "结果"),
+                        _createElementVNode("th", null, "详情"),
+                        _createElementVNode("th", null, "请求"),
+                        _createElementVNode("th", null, "说明")
+                      ])
+                    ], -1)),
+                    _createElementVNode("tbody", null, [
+                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(diagnostics.value.attempts, (attempt, index) => {
+                        return (_openBlock(), _createElementBlock("tr", { key: index }, [
+                          _createElementVNode("td", null, _toDisplayString(attempt.query), 1),
+                          _createElementVNode("td", null, [
+                            _createTextVNode(_toDisplayString(queryModes[attempt.mode] || attempt.mode) + " ", 1),
+                            _createElementVNode("div", _hoisted_20, _toDisplayString(queryStages[attempt.stage] || (attempt.raw_fallback ? 'TMDB 原始' : '')), 1)
+                          ]),
+                          _createElementVNode("td", null, _toDisplayString(attempt.query_year === null ? '不限' : attempt.query_year || '-'), 1),
+                          _createElementVNode("td", null, _toDisplayString(attempt.result_count), 1),
+                          _createElementVNode("td", null, _toDisplayString(attempt.hydrated_count), 1),
+                          _createElementVNode("td", null, _toDisplayString(attempt.request_count), 1),
+                          _createElementVNode("td", _hoisted_21, _toDisplayString(attempt.error || (attempt.limit_reached ? '已达候选详情上限' : '-')), 1)
+                        ]))
+                      }), 128))
+                    ])
+                  ]),
+                  _: 1
+                })
               ]),
               _: 1
             })
@@ -765,6 +841,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-48bdef7e"]]);
+const Page = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-642dec3b"]]);
 
 export { Page as default };

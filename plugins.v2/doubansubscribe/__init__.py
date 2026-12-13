@@ -37,6 +37,7 @@ from .core import (
     choose_match,
     extract_total_episode,
     has_started_airing,
+    normalize_title,
     parse_feed,
     person_names,
     score_candidate,
@@ -111,7 +112,7 @@ class DoubanSubscribe(_PluginBase):
         "https://raw.githubusercontent.com/jxxghp/"
         "MoviePilot-Plugins/main/icons/douban.png"
     )
-    plugin_version = "0.5.19"
+    plugin_version = "0.5.20"
     plugin_author = "tony3080"
     author_url = "https://github.com/tony3080"
     plugin_config_prefix = "doubansubscribe_"
@@ -1431,12 +1432,9 @@ class DoubanSubscribe(_PluginBase):
             if decision.winner:
                 winner = decision.winner
                 base_record.update({
+                    **winner.to_dict(),
                     "tmdb_id": winner.candidate.tmdb_id,
                     "season": winner.candidate.season,
-                    "score": winner.score,
-                    "identity_score": winner.identity_score,
-                    "structure_score": winner.structure_score,
-                    "evidence": list(winner.evidence),
                 })
             base_record["alternatives"] = [item.to_dict() for item in decision.alternatives]
             if not decision.accepted or not decision.winner:
@@ -1613,7 +1611,7 @@ class DoubanSubscribe(_PluginBase):
         List[Dict[str, Any]],
     ]:
         title = str(douban_info.get("title") or "").strip()
-        year = str(douban_info.get("year") or "").strip() or None
+        year = str(self._douban_release_year(douban_info) or "") or None
         source = {
             "title": title,
             "original_title": douban_info.get("original_title") or "",
@@ -1664,45 +1662,60 @@ class DoubanSubscribe(_PluginBase):
                 search_attempts[-1].get("rejected_parent_seasons") or []
             )
 
+        mp_queries = [
+            (hypothesis, query)
+            for hypothesis in hypotheses
+            for query in self._tmdb_query_titles(hypothesis)
+        ]
+        # Keep broad searches bounded. A sequel must still match its parent;
+        # never use an independent S01 as the fallback for a missing season.
+        fallback_titles = required_structure or [
+            hypothesis for hypothesis in hypotheses
+            if hypothesis.mode in {"exact_title", "original_title", "alias_title"}
+        ]
+        raw_queries = [(hypothesis, hypothesis.title) for hypothesis in fallback_titles[:3]]
         requested_queries = set()
-        for hypothesis in hypotheses:
-            for query_title in self._tmdb_query_titles(hypothesis):
-                query_year = (
-                    year
-                    if hypothesis.mode not in {"base_and_season", "arc_title"}
-                    else None
-                )
-                query_key = (query_title.casefold(), query_year)
+        for stage, queries in (
+            ("mp", mp_queries),
+            ("raw", raw_queries),
+            ("without_year", raw_queries),
+        ):
+            if stage != "mp":
+                if not search_succeeded:
+                    break
+                if scored and choose_match(scored).status != "low_score":
+                    break
+                if len(hydrated_by_id) >= self._candidate_limit:
+                    search_attempts[-1]["limit_reached"] = True
+                    break
+            for hypothesis, query_title in queries:
+                raw_fallback = stage != "mp"
+                query_year = None if (
+                    stage == "without_year" or hypothesis.mode in {"base_and_season", "arc_title"}
+                ) else year
+                query_key = (raw_fallback, query_title.casefold(), query_year)
                 if query_key in requested_queries:
                     continue
                 requested_queries.add(query_key)
-                meta = MetaInfo(query_title)
-                # MoviePilot's MetaInfo may strip season suffixes before TMDB search.
-                # Keep the actual query intact; parent-season validation happens below.
-                meta.name = query_title
-                meta.type = MediaType.TV
-                if query_year:
-                    meta.year = query_year
-                results, search_error, request_count = self._tmdb_call_with_retry(
-                    lambda: self.chain.search_medias(meta=meta, source="themoviedb"),
-                )
-                results = results or []
-                raw_fallback = False
-                raw_error = ""
-                if (
-                    not search_error
-                    and not results
-                    and hypothesis.mode == "base_and_season"
-                    and query_title == hypothesis.title
-                ):
-                    raw_fallback = True
-                    raw_results, raw_error, raw_request_count = self._tmdb_call_with_retry(
+                if raw_fallback:
+                    results, search_error, request_count = self._tmdb_call_with_retry(
                         lambda: self._tmdb_raw_tv_search(query_title, query_year),
                     )
-                    request_count += raw_request_count
-                    results = raw_results or []
+                else:
+                    meta = MetaInfo(query_title)
+                    # Preserve the full title; season validation happens below.
+                    meta.name = query_title
+                    meta.type = MediaType.TV
+                    if query_year:
+                        meta.year = query_year
+                    results, search_error, request_count = self._tmdb_call_with_retry(
+                        lambda: self.chain.search_medias(meta=meta, source="themoviedb"),
+                    )
+                results = results or []
                 attempt = {
                     "query": query_title,
+                    "query_year": query_year,
+                    "stage": stage,
                     "season": hypothesis.season,
                     "mode": hypothesis.mode,
                     "raw_fallback": raw_fallback,
@@ -1710,7 +1723,7 @@ class DoubanSubscribe(_PluginBase):
                     "hydrated_count": 0,
                     "parent_season_rejections": 0,
                     "request_count": request_count,
-                    "error": search_error or raw_error,
+                    "error": search_error,
                 }
                 search_attempts.append(attempt)
                 if search_error:
@@ -1729,6 +1742,7 @@ class DoubanSubscribe(_PluginBase):
                         continue
                     tmdb_id = int(tmdb_id)
                     if len(hydrated_by_id) >= self._candidate_limit and tmdb_id not in hydrated_by_id:
+                        attempt["limit_reached"] = True
                         continue
                     mediainfo = hydrated_by_id.get(tmdb_id)
                     if mediainfo is None:
@@ -1749,6 +1763,18 @@ class DoubanSubscribe(_PluginBase):
                         hydrated_by_id[tmdb_id] = mediainfo
                     any_hydrated = True
                     hydrated_in_attempt.add(tmdb_id)
+                    if raw_fallback and hypothesis.mode in {"base_and_season", "arc_title"}:
+                        # A broad TMDB result merely having S02 is not proof it
+                        # is the requested parent. Allow punctuation and aliases.
+                        parent_names = (
+                            getattr(mediainfo, "title", ""),
+                            getattr(mediainfo, "original_title", ""),
+                            *self._title_names(getattr(mediainfo, "names", []) or []),
+                        )
+                        if normalize_title(hypothesis.title) not in {
+                            normalize_title(name) for name in parent_names
+                        }:
+                            continue
                     if hypothesis.mode == "arc_title":
                         arc_season_requested = True
                         if tmdb_id not in seasons_by_id:
@@ -2139,9 +2165,15 @@ class DoubanSubscribe(_PluginBase):
                 term=title,
                 release_year=year,
             ) or []
+            # Prefer the punctuation-normalized match before the detail limit
+            # can be consumed by loosely related results (e.g. "nova").
+            normalized = normalize_title(title)
+            ordered = sorted(results, key=lambda row: normalized not in {
+                normalize_title(row.get("name")), normalize_title(row.get("original_name")),
+            })
             return [
                 {"tmdb_id": result.get("id")}
-                for result in results
+                for result in ordered
                 if result.get("id")
             ]
         finally:
