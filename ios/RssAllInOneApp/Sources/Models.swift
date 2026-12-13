@@ -112,6 +112,14 @@ struct Record: Identifiable, Equatable, Sendable {
     var labels: JSONValue {
         details["site_labels"].object.isEmpty ? details["manual_labels"] : details["site_labels"]
     }
+    func manualLabels(mandarin: Bool, effects: Bool, extended: Bool, directorsCut: Bool) -> JSONValue {
+        let override = labels["mandarin_manual_override"].flag || labels["mandarin"].flag != mandarin
+        return .object([
+            "source": .string("manual"), "manual_override": .bool(true),
+            "mandarin": .bool(mandarin), "mandarin_override": .bool(override),
+            "effects": .bool(effects), "extended": .bool(extended), "directors_cut": .bool(directorsCut)
+        ])
+    }
     private var expectedFiles: [JSONValue] {
         details["inventory_plan"]["expected_files"].array
     }
@@ -205,13 +213,24 @@ struct Record: Identifiable, Equatable, Sendable {
     }
     func analysisID(qb: Bool) -> String { qb ? value["media_id"].text : value["id"].text }
     func canAnalyze(_ kind: String, qb: Bool) -> Bool {
-        guard !analysisID(qb: qb).isEmpty, state != "importing",
+        guard !analysisID(qb: qb).isEmpty, state != "importing" else { return false }
+        if kind == "sha1" { return true }
+        guard ["metadata", "intro"].contains(kind),
               details["media_analysis"]["enabled"] != .bool(false) else { return false }
         return kind != "intro" || (value["media_type"].text != "movie"
             && !["not_applicable", "disabled"].contains(details["media_analysis"]["intro"]["state"].text)
             && details["media_analysis"]["intro_enabled"] != .bool(false))
     }
     func posterStatus(_ kind: String) -> PosterStatus {
+        if kind == "episode" {
+            let check = value["episode_check"]
+            let local = check["local_count"].text.nonempty ?? "未知"
+            let expected = check["tmdb_count"].text.nonempty ?? "未知"
+            let state = check["state"].text
+            let result = ["match": "一致", "mismatch": "不一致"][state] ?? "无法核对"
+            return PosterStatus(tone: state == "match" ? .success : state == "mismatch" ? .failure : .neutral,
+                                message: "集数\(result)：本地 \(local) 集 / TMDB \(expected) 集")
+        }
         if kind == "year" {
             let check = value["year_check"]
             let source = check["source_years"].array.map(\.text).joined(separator: "、").nonempty ?? "未识别"

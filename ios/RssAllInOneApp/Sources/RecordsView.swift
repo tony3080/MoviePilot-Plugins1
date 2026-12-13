@@ -258,7 +258,7 @@ struct RecordsView: View {
         if action == "delete" { deleting = item; return }
         Task {
             switch action {
-            case "analyze-metadata", "analyze-intro":
+            case "analyze-sha1", "analyze-metadata", "analyze-intro":
                 await store.analyze(item, kind: String(action.dropFirst(8)), qb: qb)
             case "unidentify":
                 await store.perform("media/mark-unidentified", body: qb ? item.identityPayload : .object(["media_id": .string(item.id)]))
@@ -366,6 +366,8 @@ struct IdentifyView: View {
     @State private var category = ""
     @State private var mandarin = false
     @State private var effects = false
+    @State private var extended = false
+    @State private var directorsCut = false
     @State private var categories: [String] = []
 
     var body: some View {
@@ -381,7 +383,12 @@ struct IdentifyView: View {
                         ForEach(categories, id: \.self) { Text($0).tag($0) }
                     }
                 }
-                Section("标签") { Toggle("国配", isOn: $mandarin); Toggle("特效", isOn: $effects) }
+                Section("标签") {
+                    Toggle("国配", isOn: $mandarin)
+                    Toggle("特效", isOn: $effects)
+                    Toggle("加长版", isOn: $extended)
+                    Toggle("导剪版", isOn: $directorsCut)
+                }
             }
             .navigationTitle("编辑识别")
             .toolbar {
@@ -399,6 +406,8 @@ struct IdentifyView: View {
                 season = item["season"].text.nonempty ?? "1"
                 category = item.details["manual_override"]["category"].text
                 mandarin = item.labels["mandarin"].flag; effects = item.labels["effects"].flag
+                extended = item.labels["extended"].flag
+                directorsCut = item.labels["directors_cut"].flag
                 do {
                     categories = try await store.client.get("categories")["items"].array.map(\.text)
                     if !category.isEmpty && !categories.contains(category) { categories.append(category) }
@@ -412,8 +421,8 @@ struct IdentifyView: View {
         payload["media_type"] = .string(type); payload["tmdb_id"] = .number(Double(Int(tmdb) ?? 0))
         payload["season"] = type == "tv" ? .number(Double(Int(season) ?? 0)) : .null
         payload["category"] = .string(category)
-        payload["manual_labels"] = .object(["source": .string("manual"), "manual_override": .bool(true),
-                                          "mandarin": .bool(mandarin), "effects": .bool(effects)])
+        payload["manual_labels"] = item.manualLabels(mandarin: mandarin, effects: effects,
+                                                     extended: extended, directorsCut: directorsCut)
         if await store.perform("qb/item/identify", body: payload) != nil { dismiss(); onSaved() }
     }
 }

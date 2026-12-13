@@ -4,6 +4,23 @@ import Testing
 
 @Suite("Client contracts", .serialized)
 struct ClientTests {
+    @Test func sha1AndEpisodeChecksAreIndependentOfMediaAnalysis() throws {
+        var record = Record(value: try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+        {"id":"a","details":{"media_analysis":{"enabled":false},"site_labels":{"mandarin":true}},
+         "episode_check":{"state":"mismatch","local_count":30,"tmdb_count":32}}
+        """#.utf8)))
+        #expect(record.canAnalyze("sha1", qb: false))
+        #expect(!record.canAnalyze("metadata", qb: false))
+        #expect(!record.canAnalyze("episode", qb: false))
+        #expect(record.posterStatus("episode").tone == .failure)
+        #expect(record.posterStatus("episode").message == "集数不一致：本地 30 集 / TMDB 32 集")
+        let labels = record.manualLabels(mandarin: true, effects: false, extended: true, directorsCut: true)
+        #expect(!labels["mandarin_override"].flag)
+        #expect(labels["extended"].flag && labels["directors_cut"].flag)
+        record.value["state"] = .string("importing")
+        #expect(!record.canAnalyze("sha1", qb: false))
+    }
+
     @Test func posterStatusesKeepUnknownPartialAndNotApplicableNeutral() throws {
         let value = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
         {"id":"media-a","media_type":"tv","details":{"sha1_status":{"state":"ready","completed":10,"total":10,"skipped":4},
@@ -27,7 +44,7 @@ struct ClientTests {
         #expect(record.posterStatus("intro").message == "片头：电影无需提取片头")
         #expect(!record.canAnalyze("intro", qb: false))
         let unknown = Record(value: .object([:]))
-        for kind in ["sha1", "metadata", "intro", "year"] {
+        for kind in ["sha1", "metadata", "intro", "year", "episode"] {
             #expect(unknown.posterStatus(kind).tone == .neutral)
         }
     }

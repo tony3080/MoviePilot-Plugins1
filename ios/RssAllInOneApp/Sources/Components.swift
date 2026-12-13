@@ -199,12 +199,17 @@ struct RecordRow: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .allowsHitTesting(false)
             }
-            HStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 0) {
                 statusBadge("S", kind: "sha1")
                 statusBadge("M", kind: "metadata")
                 statusBadge("I", kind: "intro")
                 Spacer(minLength: 0)
-                statusBadge("Y", kind: "year")
+                VStack(spacing: 0) {
+                    if ["tv", "series", "电视剧", "剧集"].contains(item["media_type"].text) {
+                        statusBadge("E", kind: "episode")
+                    }
+                    statusBadge("Y", kind: "year")
+                }
             }
         }
         .padding(6)
@@ -239,12 +244,11 @@ struct RecordRow: View {
 
     private func statusBadge(_ letter: String, kind: String) -> some View {
         let status = item.posterStatus(kind)
-        let canRun = ["metadata", "intro"].contains(kind) && onAction != nil
-            && item.canAnalyze(kind, qb: qb) && !analysisRunning
+        let canRun = onAction != nil && item.canAnalyze(kind, qb: qb) && !analysisRunning
         let running = analysisRunning && analysisTask["result"]["media_id"].text == item.analysisID(qb: qb)
             && analysisTask["result"]["kind"].text == kind
         return PosterBadge(letter: letter, color: status.color,
-                           message: running ? "正在逐文件提取" : status.message,
+                           message: running ? (kind == "sha1" ? "正在逐文件计算 SHA1" : "正在逐文件提取") : status.message,
                            running: running,
                            retry: canRun ? { onAction?("analyze-\(kind)") } : nil)
             .accessibilityIdentifier("poster-\(letter)-\(item.id)")
@@ -350,7 +354,10 @@ struct PosterBadge: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(message).font(.footnote).textSelection(.enabled)
                     if let retry {
-                        Button("重新提取", systemImage: "arrow.clockwise") { showing = false; retry() }
+                        Button(letter == "S" ? "计算 SHA1" : "重新提取", systemImage: "arrow.clockwise") {
+                            showing = false
+                            retry()
+                        }
                             .frame(minHeight: 44)
                     }
                 }
