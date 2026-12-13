@@ -19,6 +19,8 @@ from .external_controls import (
     EmbyScanClient,
 )
 from .media_actions import MediaActionService
+from .layout import LibraryLayout
+from .remote_upload import RetryableUploadError
 
 
 ACTIVE_WATCH_STATES = {
@@ -26,6 +28,7 @@ ACTIVE_WATCH_STATES = {
     "watching",
     "waiting_library",
     "rolling_back",
+    "retry_wait",
 }
 RISK_WORDS = {
     "captcha",
@@ -49,6 +52,7 @@ SCAN_START_POLL_INTERVAL = 15
 SCAN_START_TIMEOUT = 120
 SCAN_RETRY_DELAY = 60
 SCAN_RETRY_LIMIT = 2
+COMMUNICATION_RETRY_DELAYS = (30, 120)
 
 
 def _parse_time(value: object) -> Optional[datetime]:
@@ -167,6 +171,7 @@ class PendingImportCoordinator:
         logger: Any,
         notify: Optional[Callable[[str, str], None]] = None,
         remote_upload: Optional[Callable] = None,
+        library_layout: Optional[LibraryLayout] = None,
     ):
         self.store = store
         self.config = config
@@ -177,6 +182,7 @@ class PendingImportCoordinator:
         self.logger = logger
         self.notify = notify or (lambda _title, _text: None)
         self.remote_upload = remote_upload
+        self.library_layout = library_layout
         self._resolved_cd2_dest_root = ""
 
     def status(self) -> Dict[str, Any]:
@@ -233,17 +239,45 @@ class PendingImportCoordinator:
     def _next_batch_item(self, batch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         details = batch.get("details") or {}
         if "selected_media_ids" not in details:
-            return self.store.next_media_in_state("pending")
-        handled = set(details.get("handled_media_ids") or [])
-        for media_id in details["selected_media_ids"]:
-            if media_id in handled:
-                continue
-            item = self.store.get_media_item(media_id)
-            if item and item.get("state") in {"identified", "pending", "rolled_back"}:
-                return item
+            pending = self.store.next_media_in_state("pending")
+            if pending:
+                return pending
+        else:
+            handled = set(details.get("handled_media_ids") or [])
+            for media_id in details["selected_media_ids"]:
+                if media_id in handled:
+                    continue
+                item = self.store.get_media_item(media_id)
+                if item and item.get("state") in {"identified", "pending", "rolled_back"}:
+                    return item
+        now = datetime.now(timezone.utc)
+        for watch in self._deferred_watches(batch):
+            due = _parse_time((watch.get("details") or {}).get("next_retry_at"))
+            if due is None or due <= now:
+                item = self.store.get_media_item(watch["media_id"])
+                if item and item.get("state") == "importing":
+                    return item
         return None
 
+    def _deferred_watches(self, batch):
+        return self.store.list_import_watches(batch_id=batch["id"], states=["retry_wait"])
+
+    def _yield_card(self, batch):
+        # Yielding a selected card must not consume its handled-media entry.
+        current = self.store.get_import_batch(batch["id"]) or batch
+        current.update(current_media_id="", updated_at=utc_now())
+        self.store.upsert_import_batch(current)
+        batch.update(current)
+
     def run(self, trigger_source: str) -> Dict[str, Any]:
+        try:
+            return self._run(trigger_source)
+        finally:
+            close = getattr(type(self.remote_upload), "close", None)
+            if close is not None:
+                close(self.remote_upload)
+
+    def _run(self, trigger_source: str) -> Dict[str, Any]:
         batch = self.store.latest_active_import_batch()
         if batch:
             state = str(batch.get("state") or "")
@@ -360,8 +394,22 @@ class PendingImportCoordinator:
         while not self.stop_event.is_set():
             item = self._next_batch_item(batch)
             if not item:
+                deferred = self._deferred_watches(batch)
+                if deferred:
+                    now = datetime.now(timezone.utc)
+                    due = min(
+                        _parse_time((watch.get("details") or {}).get("next_retry_at")) or now
+                        for watch in deferred
+                    )
+                    if self.stop_event.wait(min(30, max(0.1, (due - now).total_seconds()))):
+                        return self.status()
+                    continue
                 break
-            outcome = self._process_card(batch, item)
+            if item.get("state") == "importing":
+                self._increment_batch(batch, current_media_id=item["id"])
+                outcome = self._resume_current_card_if_needed(batch)
+            else:
+                outcome = self._process_card(batch, item)
             if outcome == "risk":
                 return self.status()
             batch = self.store.get_import_batch(batch["id"]) or batch
@@ -536,6 +584,9 @@ class PendingImportCoordinator:
         if not media_id:
             return "none"
         item = self.store.get_media_item(media_id)
+        if item and item.get("state") == "existing":
+            self._increment_batch(batch, succeeded=1, current_media_id="")
+            return "success"
         if "selected_media_ids" in (batch.get("details") or {}) and (
             not item or item.get("state") != "importing"
         ):
@@ -553,7 +604,8 @@ class PendingImportCoordinator:
                 ((item or {}).get("details") or {}).get("import_result", {}).get("operation_id") or ""
             )
             mappings = self.store.list_file_mappings(
-                (item or {}).get("downloader_id"), (item or {}).get("info_hash")
+                (item or {}).get("downloader_id"), (item or {}).get("info_hash"),
+                media_id=(item or {}).get("id"),
             )
             prepared = [
                 row for row in mappings if operation_id and not row.get("inventory_exists")
@@ -578,6 +630,9 @@ class PendingImportCoordinator:
             return "risk"
         elif outcome == "stopped":
             return "stopped"
+        elif outcome == "retry":
+            self._yield_card(batch)
+            return "retry"
         else:
             self._rollback_card(batch, media_id, "cd2_monitor_failed", str(outcome))
             return "failed"
@@ -589,7 +644,12 @@ class PendingImportCoordinator:
         baseline_uploads = [] if self.remote_upload else self.cd2.list_uploads()
         cloud_baselines = {} if self.remote_upload else self._cloud_baselines(item)
         try:
-            prepared = MediaActionService(self.store).prepare_monitored_import(media_id)
+            prepared = MediaActionService(
+                self.store, self.library_layout, logger=self.logger
+            ).prepare_monitored_import(media_id)
+            if prepared.get("state") == "existing":
+                self._increment_batch(batch, succeeded=1, current_media_id="")
+                return "success"
             created = list(prepared.get(
                 "upload_mappings" if self.remote_upload else "created_mappings"
             ) or [])
@@ -614,6 +674,9 @@ class PendingImportCoordinator:
                 return "risk"
             if outcome == "stopped":
                 return "stopped"
+            if outcome == "retry":
+                self._yield_card(batch)
+                return "retry"
             self._rollback_card(batch, media_id, "cd2_monitor_failed", str(outcome))
             return "failed"
         except Exception as error:
@@ -697,7 +760,8 @@ class PendingImportCoordinator:
     ) -> Dict[str, Optional[Dict[str, Any]]]:
         expected_paths = []
         mappings = self.store.list_file_mappings(
-            item.get("downloader_id"), item.get("info_hash")
+            item.get("downloader_id"), item.get("info_hash"),
+            media_id=item.get("id"),
         )
         for mapping in mappings:
             if bool(mapping.get("inventory_exists")):
@@ -1050,7 +1114,8 @@ class PendingImportCoordinator:
             return "failed:媒体记录已不存在"
         mappings = {
             int(row.get("file_index") or 0): row for row in self.store.list_file_mappings(
-                item.get("downloader_id"), item.get("info_hash")
+                item.get("downloader_id"), item.get("info_hash"),
+                media_id=item.get("id"),
             )
         }
         for watch in watches:
@@ -1058,6 +1123,10 @@ class PendingImportCoordinator:
                 continue
             if self.stop_event.is_set():
                 return "stopped"
+            details = dict(watch.get("details") or {})
+            due = _parse_time(details.get("next_retry_at"))
+            if watch.get("state") == "retry_wait" and due and datetime.now(timezone.utc) < due:
+                return "retry"
             mapping = mappings.get(int(watch.get("file_index") or 0))
             if not mapping:
                 return "failed:上传文件映射已不存在"
@@ -1074,6 +1143,28 @@ class PendingImportCoordinator:
                 message = str(error)
                 if any(word in message.casefold() for word in RISK_WORDS):
                     return "risk"
+                retries = int(details.get("communication_retries") or 0)
+                if isinstance(error, RetryableUploadError) and error.retry_safe:
+                    details["last_communication_error"] = message
+                    if retries < len(COMMUNICATION_RETRY_DELAYS):
+                        delay = COMMUNICATION_RETRY_DELAYS[retries]
+                        details.update(
+                            communication_retries=retries + 1,
+                            next_retry_at=(
+                                datetime.now(timezone.utc) + timedelta(seconds=delay)
+                            ).isoformat(timespec="seconds"),
+                        )
+                        watch.update(state="retry_wait", details=details, updated_at=utc_now())
+                        self.store.upsert_import_watch(watch)
+                        self.logger.warning(
+                            f"RSS一条龙：CD2 通信异常，旧会话清理已确认；{delay} 秒后"
+                            f"重试（{retries + 1}/{len(COMMUNICATION_RETRY_DELAYS)}），"
+                            f"先处理其他卡片：媒体={media_id}，原因={message}"
+                        )
+                        return "retry"
+                    watch.update(details=details, updated_at=utc_now())
+                    self.store.upsert_import_watch(watch)
+                    message += f"；通信重试已用尽（{retries} 次）"
                 return "failed:" + message
             watch.update(state="done", updated_at=utc_now())
             self.store.upsert_import_watch(watch)

@@ -11,9 +11,9 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from .database import SQLiteStore, utc_now
 from .inventory import LocalInventoryChecker, inventory_title_for_tmdb_folder
 from .layout import LibraryLayout
+from .media_labels import merge_label_choices, resolve_mandarin_labels
 from .qb_sync import (
     MoviePilotQbGateway,
-    _manual_mandarin_category_policy,
     build_source_target_mappings,
     preserve_refresh_workflow_state,
 )
@@ -373,6 +373,17 @@ class LocalFileManagerService:
             self.store.get_media_item(requested_media_id)
             if requested_media_id else None
         ) or {}
+        saved_indices = {}
+        if requested_item:
+            saved_indices = {
+                str(Path(row["current_source_path"]).resolve()): int(row["file_index"])
+                for row in self.store.list_file_mappings(
+                    requested_item.get("downloader_id"), requested_item.get("info_hash"),
+                    media_id=requested_media_id,
+                )
+                if row.get("current_source_path") and row.get("file_index") is not None
+            }
+        file_indices = [saved_indices.get(str(Path(path).resolve()), index) for index, path in enumerate(files)]
         recovered = self.store.find_file_sources(files) if not requested_media_id else {}
         override = _normalize_override(manual_override)
         site_labels: Dict[str, Any] = dict(
@@ -380,12 +391,7 @@ class LocalFileManagerService:
         )
         explicit_labels = isinstance(manual_labels, dict)
         if explicit_labels:
-            site_labels.update({
-                "source": "manual",
-                "manual_override": True,
-                "mandarin": bool(manual_labels.get("mandarin")),
-                "effects": bool(manual_labels.get("effects")),
-            })
+            site_labels = merge_label_choices(site_labels, manual_labels)
         requested_details = dict(requested_item.get("details") or {})
         if recovered.get("source"):
             recovered_source = recovered["source"]
@@ -474,7 +480,7 @@ class LocalFileManagerService:
                 source = files[0]
 
         category_probe = str(override.get("category") or "").strip()
-        if site_labels.get("mandarin") and not category_probe and not explicit_labels:
+        if site_labels and not category_probe:
             try:
                 if override.get("media_type") and override.get("tmdb_id"):
                     _probe_meta, probe_media = self.gateway.recognize_manual(
@@ -490,40 +496,43 @@ class LocalFileManagerService:
                 ).strip()
             except Exception:
                 category_probe = ""
-        add_cn = bool(site_labels.get("mandarin")) if explicit_labels else False
-        if site_labels.get("mandarin") and not explicit_labels:
-            category_policy = _manual_mandarin_category_policy(category_probe)
-            add_cn = category_policy == "apply"
-            site_labels.update({
-                "source": "manual",
-                "media_category": category_probe,
-                "mandarin_allowed": add_cn,
-                "mandarin_pending": category_policy == "pending",
-                "mandarin_applied": add_cn,
-                "mandarin_skipped": category_policy == "skip",
-            })
-            if category_policy == "skip":
-                site_labels["mandarin_skip_reason"] = (
-                    f"媒体分类“{category_probe}”不检查国语标签"
-                )
-        if add_cn:
+        add_cn = remove_cn = False
+        if site_labels:
+            site_labels, add_cn, remove_cn = resolve_mandarin_labels(site_labels, category_probe)
+        if add_cn or remove_cn:
             files = self._rename_local_files(
-                files, "", add_cn=True, add_fx=False
+                files, "", add_cn=add_cn, add_fx=False, remove_cn=remove_cn
             )
             if source.is_dir():
                 old_source = source
                 source = self._rename_local_directory(
-                    source, "", add_cn=True, add_fx=False
+                    source, "", add_cn=add_cn, add_fx=False, remove_cn=remove_cn
                 )
                 files = [source / item.relative_to(old_source) for item in files]
             elif files:
                 source = files[0]
-        if explicit_labels:
-            site_labels.update({
-                "mandarin_allowed": bool(site_labels.get("mandarin")),
-                "mandarin_pending": False,
-                "mandarin_applied": bool(site_labels.get("mandarin")),
-            })
+
+        if explicit_labels and any(key in manual_labels for key in ("extended", "directors_cut")):
+            from .rss_rename import apply_edition_markers
+            plans = []
+            for index, path in zip(file_indices, files):
+                target = path.with_name(apply_edition_markers(path.name, site_labels, index))
+                if target != path and target.exists():
+                    raise FileManagerError(f"本地重命名目标已存在：{target}")
+                plans.append((path, target))
+            completed = []
+            try:
+                for current, target in plans:
+                    if current != target:
+                        current.rename(target)
+                        completed.append((current, target))
+            except Exception:
+                for current, target in reversed(completed):
+                    target.rename(current)
+                raise
+            files = [target.resolve(strict=True) for _, target in plans]
+            if source.is_file() or (not source.exists() and len(files) == 1):
+                source = files[0]
 
         generated_media_id, generated_source_hash = _source_identity(source)
         media_id = requested_media_id or generated_media_id
@@ -559,7 +568,7 @@ class LocalFileManagerService:
         total_size = sum(item.stat().st_size for item in files)
         torrent_files = [
             {
-                "index": index,
+                "index": file_indices[index],
                 "name": (
                     item.relative_to(source).as_posix()
                     if source.is_dir()

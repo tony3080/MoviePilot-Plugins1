@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import RssTaskEditor from './RssTaskEditor.vue'
 import MediaPosterCard from './MediaPosterCard.vue'
 import ManualIdentifyDialog from './ManualIdentifyDialog.vue'
 import FileManagerBrowser from './FileManagerBrowser.vue'
+import CardPagination from './CardPagination.vue'
 
 const props = defineProps({
   api: {
@@ -18,8 +19,10 @@ const loading = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 const overview = ref({ plugin: {}, counts: {}, capabilities: {} })
-const rows = ref([])
+const rows = shallowRef([])
 const total = ref(0)
+const cardPage = ref(1)
+const cardPageSize = 30
 const mediaStateCounts = ref({})
 const qbViewCounts = ref({})
 const rssTasks = ref([])
@@ -31,16 +34,25 @@ const itemBusyKey = ref('')
 const batchAction = ref('')
 const identifyDialog = ref(false)
 const identifyItem = ref(null)
-const mediaState = ref('identified')
+const mediaState = ref(readStoredView(
+  'rssallinone.library-state',
+  ['identified', 'unidentified', 'existing', 'pending', 'imported', 'rolled_back'],
+  'identified',
+))
 const mediaType = ref('')
 const mediaRssTaskIds = ref([])
 const libraryMobileFiltersOpen = ref(false)
 const qbDownloaders = ref([])
 const qbDownloader = ref('')
-const qbView = ref('pending')
+const qbView = ref(readStoredView(
+  'rssallinone.qb-view',
+  ['existing', 'pending'],
+  'pending',
+))
 const qbKeyword = ref('')
 const qbMobileFiltersOpen = ref(false)
 const qbTask = ref(null)
+const analysisTask = ref(null)
 const qbPresenceChecking = ref(false)
 const rssTestingTaskId = ref('')
 const rssRunningTaskId = ref('')
@@ -61,6 +73,8 @@ const clearingTasks = ref(false)
 let qbPollTimer = null
 let rssPollTimer = null
 let pendingImportPollTimer = null
+let analysisPollTimer = null
+let disposed = false
 let activeLoadId = 0
 
 const tabs = [
@@ -165,6 +179,7 @@ const taskTypeLabels = {
   qb_refresh: 'QB 刷新识别',
   file_batch_recognition: '文件批量识别',
   manual_local_init: '手动添加本地初始化',
+  media_analysis: '媒体分析',
 }
 
 const taskStateLabels = {
@@ -271,6 +286,9 @@ function normalizeTaskRows(items) {
     const firstResultError = (item.result?.errors || []).find(error => error?.message)?.message || ''
     const hasFailures = Number(item.failed || item.result?.failed || 0) > 0
       || Boolean(item.error_message || item.result?.errors?.length)
+    const resultText = conciseTaskError(
+      item.error_message || firstResultError || (hasFailures ? '存在失败项目' : '-'),
+    )
     return {
       ...item,
       task_type_text: taskTypeLabels[item.task_type] || item.task_type || '未知任务',
@@ -279,9 +297,7 @@ function normalizeTaskRows(items) {
         ? '部分失败' : taskStateLabels[item.state] || item.state || '未知状态',
       current_item: item.current_item || '-',
       progress_text: `${item.processed || 0}/${item.total || 0}`,
-      result_text: item.error_message
-        || firstResultError
-        || (hasFailures ? '存在失败项目' : '-'),
+      result_text: resultText || (hasFailures ? '存在失败项目' : '-'),
     }
   })
 }
@@ -294,6 +310,33 @@ function taskStateColor(state) {
     failed: 'error',
     cancelled: 'warning',
   }[state] || 'default'
+}
+
+function readStoredView(key, allowedValues, fallback) {
+  try {
+    const value = window.localStorage.getItem(key)
+    return allowedValues.includes(value) ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function persistStoredView(key, value, allowedValues) {
+  if (!allowedValues.includes(value)) return
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // Keep filtering usable when browser storage is unavailable.
+  }
+}
+
+function conciseTaskError(value) {
+  return String(value || '')
+    .replace(/\s*[:：]?\s*https?:\/\/[^\s"'<>]+/gi, '')
+    .replace(/\b(?:for\s+)?url\s*[:=]?\s*\(?\s*$/i, '')
+    .replace(/\s*[,;，；|]+\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function uniqueTexts(values) {
@@ -408,6 +451,17 @@ async function refreshMainPage() {
 }
 
 async function reloadForFilter() {
+  cardPage.value = 1
+  rows.value = []
+  clearSelection()
+  await loadActive()
+}
+
+async function changeCardPage(value) {
+  const page = Math.max(1, Math.min(Number(value) || 1, Math.max(1, Math.ceil(total.value / cardPageSize))))
+  if (page === cardPage.value || loading.value || batchAction.value || itemBusyKey.value) return
+  cardPage.value = page
+  rows.value = []
   clearSelection()
   await loadActive()
 }
@@ -431,15 +485,24 @@ async function clearBackgroundTasks() {
   }
 }
 
-async function loadCategories() {
+async function loadCategories(isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/categories'))
+  if (response?.success === false) throw new Error(response.message || '读取分类失败')
+  if (!isCurrent()) return response
   categoryOptions.value = response?.items || []
+  return response
 }
 
-async function loadOverview() {
+async function loadOverview(isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/overview'))
+  if (response?.success === false) throw new Error(response.message || '读取总览失败')
+  if (!isCurrent()) return response
   overview.value = response || overview.value
   if (response?.pending_import) pendingImport.value = response.pending_import
+  if (response?.analysis_task?.id && !['queued', 'running'].includes(analysisTask.value?.state)) {
+    analysisTask.value = response.analysis_task
+    scheduleAnalysisPoll(response.analysis_task.id)
+  }
   if (response?.qb_task?.id && !qbTask.value?.id) {
     qbTask.value = response.qb_task
     scheduleQbPoll(response.qb_task.id)
@@ -460,6 +523,7 @@ async function loadOverview() {
     rssBackgroundTask.value = response.rss_task
     scheduleRssPoll(response.rss_task.id)
   }
+  return response
 }
 
 async function loadPendingImportStatus({ reloadCards = false } = {}) {
@@ -519,10 +583,12 @@ async function cancelPendingImportWait() {
   }
 }
 
-async function loadQbDownloaders() {
+async function loadQbDownloaders(isCurrent = () => true) {
   const response = unwrap(
     await props.api.get('plugin/RssAllInOne/qb/downloaders'),
   )
+  if (response?.success === false) throw new Error(response.message || '读取 qB 节点失败')
+  if (!isCurrent()) return response
   allQbDownloaders.value = response?.items || []
   qbDownloaders.value = allQbDownloaders.value
     .filter(item => (item.categories || []).length > 0)
@@ -531,22 +597,27 @@ async function loadQbDownloaders() {
       value: item.name,
       disabled: !item.ready,
     }))
+  return response
 }
 
-async function loadSites(strict = false) {
+async function loadSites(strict = false, isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/sites'))
+  if (!isCurrent()) return response
   if (!response?.success) {
     siteIdentities.value = []
     if (strict) throw new Error(response?.message || '读取站点身份失败')
-    return
+    return response
   }
   siteIdentities.value = response.items || []
+  return response
 }
 
-async function loadRssTasks() {
+async function loadRssTasks(isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/rss/tasks', {
     params: { offset: 0, limit: 100 },
   }))
+  if (response?.success === false) throw new Error(response.message || '读取 RSS 任务失败')
+  if (!isCurrent()) return response
   rssTasks.value = response?.items || []
   return response
 }
@@ -560,37 +631,43 @@ async function loadActive() {
     || activeTab.value !== requestedTab
     || (requestedTab === 'vt' && vtTab.value !== requestedVtTab)
   )
+  const isCurrent = () => !isStale()
+  let contextRefresh = Promise.resolve()
+  const refreshContext = loaders => {
+    contextRefresh = Promise.allSettled(loaders.map(load => load())).then(results => {
+      if (isStale()) return
+      const errors = results.filter(result => result.status === 'rejected')
+      if (errors.length && !errorMessage.value) {
+        errorMessage.value = errors.map(result => result.reason?.message || '辅助数据加载失败').join('；')
+      }
+    })
+  }
   loading.value = true
   errorMessage.value = ''
   successMessage.value = ''
   try {
-    await loadOverview()
-    if (isStale()) return
-    if (['library', 'qb'].includes(requestedTab)) {
-      await loadCategories()
-      if (isStale()) return
-    }
-    if (requestedTab === 'library') {
-      await loadRssTasks()
-      if (isStale()) return
-    }
     if (requestedTab === 'overview') {
+      await loadOverview(isCurrent)
+      if (isStale()) return
       rows.value = []
       total.value = 0
       return
     }
     if (requestedTab === 'files') {
+      await loadOverview(isCurrent)
+      if (isStale()) return
       rows.value = []
       total.value = 0
       return
     }
 
     if (requestedTab === 'vt' && requestedVtTab === 'rss_tasks') {
-      const [response] = await Promise.all([
-        loadRssTasks(),
-        loadQbDownloaders(),
-        loadSites(false),
+      refreshContext([
+        () => loadOverview(isCurrent),
+        () => loadQbDownloaders(isCurrent),
+        () => loadSites(false, isCurrent),
       ])
+      const response = await loadRssTasks(isCurrent)
       if (isStale()) return
       rssTasks.value = response?.items || []
       rows.value = []
@@ -599,7 +676,8 @@ async function loadActive() {
     }
 
     if (requestedTab === 'vt' && requestedVtTab === 'sites') {
-      await loadSites(true)
+      refreshContext([() => loadOverview(isCurrent)])
+      await loadSites(true, isCurrent)
       if (isStale()) return
       rows.value = siteIdentities.value
       total.value = siteIdentities.value.length
@@ -608,6 +686,9 @@ async function loadActive() {
 
     let path = ''
     let params = { offset: 0, limit: 100 }
+    if (['library', 'qb'].includes(requestedTab)) {
+      params = { offset: (cardPage.value - 1) * cardPageSize, limit: cardPageSize, compact: true }
+    }
     if (requestedTab === 'library') {
       path = 'media'
       params = {
@@ -622,7 +703,7 @@ async function loadActive() {
         ...params,
         downloader_id: qbDownloader.value,
         view: qbView.value,
-        keyword: qbKeyword.value.trim(),
+        keyword: (qbKeyword.value || '').trim(),
       }
     } else if (requestedTab === 'tasks') {
       path = 'tasks'
@@ -631,14 +712,39 @@ async function loadActive() {
     }
 
     if (!path) {
+      await loadOverview(isCurrent)
+      if (isStale()) return
       rows.value = []
       total.value = 0
       return
     }
-    const response = unwrap(
-      await props.api.get(`plugin/RssAllInOne/${path}`, { params }),
-    )
+
+    const contextLoaders = [() => loadOverview(isCurrent)]
+    if (requestedTab === 'library') {
+      contextLoaders.push(
+        () => loadCategories(isCurrent),
+        () => loadRssTasks(isCurrent),
+      )
+    } else if (requestedTab === 'qb') {
+      contextLoaders.push(
+        () => loadCategories(isCurrent),
+        () => loadQbDownloaders(isCurrent),
+      )
+    }
+    refreshContext(contextLoaders)
+    const response = unwrap(await props.api.get(`plugin/RssAllInOne/${path}`, { params }))
     if (isStale()) return
+    if (response?.success === false) throw new Error(response.message || '数据加载失败')
+    if (['library', 'qb'].includes(requestedTab)) {
+      const lastPage = Math.max(1, Math.ceil(Number(response?.total || 0) / cardPageSize))
+      if (cardPage.value > lastPage) {
+        cardPage.value = lastPage
+        rows.value = []
+        clearSelection()
+        await loadActive()
+        return
+      }
+    }
     const items = response?.items || []
     if (requestedTab === 'tasks') {
       rows.value = normalizeTaskRows(items)
@@ -647,6 +753,7 @@ async function loadActive() {
       rows.value = items.map(item => ({
         ...item,
         row_key: item.id,
+        media_category: item.card_summary?.media_category || item.details?.path_plan?.category || item.category,
         poster: item.poster || item.details?.media?.poster_path || '',
         inventory_state: item.details?.inventory?.folder_status === 'exists'
           ? (Number(item.details?.inventory?.missing_count || 0) ? 'partial' : 'exists')
@@ -656,6 +763,13 @@ async function loadActive() {
     } else if (requestedTab === 'qb') {
       qbViewCounts.value = response?.view_counts || {}
       rows.value = items.map(item => {
+        if (item.card_summary) return {
+          ...item,
+          row_key: `${item.downloader_id}:${item.info_hash}`,
+          qb_category: item.category,
+          media_category: item.card_summary.media_category || item.details?.automatic_category || '',
+          target_name: item.card_summary.target_name,
+        }
         const recognition = torrentRecognition(item)
         const mappings = item.details?.file_mappings || []
         const pendingMappings = mappings.filter(mapping => !mapping.inventory_exists).length
@@ -679,6 +793,7 @@ async function loadActive() {
       rows.value = items
     }
     total.value = Number(response?.total || 0)
+    selectedKeys.value = selectedKeys.value.filter(key => rows.value.some(item => itemKey(item) === key))
   } catch (error) {
     if (isStale()) return
     errorMessage.value = error?.message || '数据加载失败'
@@ -686,6 +801,7 @@ async function loadActive() {
     total.value = 0
   } finally {
     if (loadId === activeLoadId) loading.value = false
+    await contextRefresh
   }
 }
 
@@ -1030,6 +1146,68 @@ function openIdentify(item) {
   identifyDialog.value = true
 }
 
+function scheduleAnalysisPoll(taskId) {
+  if (disposed || !taskId) return
+  window.clearTimeout(analysisPollTimer)
+  analysisPollTimer = window.setTimeout(() => pollAnalysisTask(taskId), 1500)
+}
+
+async function runAnalysis(item, kind) {
+  if (['queued', 'running'].includes(analysisTask.value?.state)) return
+  const mediaId = activeTab.value === 'qb' ? item.media_id : item.id
+  if (!mediaId) return
+  errorMessage.value = ''
+  successMessage.value = ''
+  analysisTask.value = { state: 'queued', result: { media_id: mediaId, kind } }
+  try {
+    const response = unwrap(await props.api.post('plugin/RssAllInOne/media/analysis/run', {
+      media_id: mediaId, kind,
+    }))
+    if (disposed) return
+    if (!response?.success || !response.task_id) throw new Error(response?.message || '启动提取失败')
+    analysisTask.value = { id: response.task_id, state: 'queued', result: { media_id: mediaId, kind } }
+    successMessage.value = response.message || '提取已启动'
+    scheduleAnalysisPoll(response.task_id)
+  } catch (error) {
+    if (disposed) return
+    analysisTask.value = null
+    errorMessage.value = error?.message || '启动提取失败'
+  }
+}
+
+async function pollAnalysisTask(taskId) {
+  if (disposed) return
+  try {
+    const response = unwrap(await props.api.get(`plugin/RssAllInOne/tasks/${taskId}`))
+    if (disposed || analysisTask.value?.id !== taskId) return
+    if (!response?.success || !response.task) throw new Error(response?.message || '读取提取进度失败')
+    analysisTask.value = response.task
+    if (['queued', 'running'].includes(response.task.state)) {
+      scheduleAnalysisPoll(taskId)
+      return
+    }
+    const result = response.task.result || {}
+    const label = { sha1: 'SHA1', intro: '片头', metadata: '媒体信息' }[result.kind] || '媒体信息'
+    await loadActive()
+    if (disposed) return
+    if (response.task.state === 'succeeded') {
+      const stage = result.summary?.[result.kind] || {}
+      successMessage.value = result.kind === 'sha1'
+        ? `SHA1 计算完成：${result.succeeded || 0}/${result.total || 0} 个文件${result.skipped ? `；库存已存在，跳过 ${result.skipped} 个文件` : ''}`
+        : result.kind === 'intro'
+        ? `片头提取完成：已检测 ${stage.completed || 0}/${stage.total || result.total || 0} · 匹配 ${stage.matched || 0} · 未匹配 ${stage.unmatched || 0}${stage.state === 'waiting_peers' || stage.state === 'pending' ? ' · 等待可比较的同季剧集' : ''}`
+        : `${label}提取完成：${result.succeeded || 0}/${result.total || 0} 个文件`
+    } else {
+      errorMessage.value = response.task.error_message || `${label}${result.kind === 'sha1' ? '计算' : '提取'}失败，请查看后台任务`
+    }
+  } catch (error) {
+    if (disposed) return
+    errorMessage.value = error?.message || '读取提取进度失败'
+    // Keep the running state and reconnect; a temporary request error must not allow duplicate work.
+    scheduleAnalysisPoll(taskId)
+  }
+}
+
 async function refreshItem(item) {
   const key = itemKey(item)
   if (activeTab.value === 'library' && !item.id) {
@@ -1261,19 +1439,13 @@ function rssTestColor(state) {
 
 watch(activeTab, async value => {
   activeLoadId += 1
+  cardPage.value = 1
   clearSelection()
   libraryMobileFiltersOpen.value = false
   qbMobileFiltersOpen.value = false
   rows.value = []
   total.value = 0
   loading.value = true
-  if (value === 'qb' && qbDownloaders.value.length === 0) {
-    try {
-      await loadQbDownloaders()
-    } catch (error) {
-      errorMessage.value = error?.message || '读取 qB 节点失败'
-    }
-  }
   if (activeTab.value !== value) return
   await loadActive()
 }, { flush: 'sync' })
@@ -1288,20 +1460,43 @@ watch(vtTab, () => {
 }, { flush: 'sync' })
 watch([mediaState, mediaType, mediaRssTaskIds], () => {
   clearSelection()
-  if (activeTab.value === 'library') loadActive()
+  if (activeTab.value === 'library') {
+    cardPage.value = 1
+    rows.value = []
+    total.value = 0
+    loadActive()
+  }
 })
+watch(mediaState, value => persistStoredView(
+  'rssallinone.library-state',
+  value,
+  ['identified', 'unidentified', 'existing', 'pending', 'imported', 'rolled_back'],
+))
 watch([qbDownloader, qbView], () => {
   clearSelection()
-  if (activeTab.value === 'qb') loadActive()
+  if (activeTab.value === 'qb') {
+    cardPage.value = 1
+    rows.value = []
+    total.value = 0
+    loadActive()
+  }
 })
+watch(qbView, value => persistStoredView(
+  'rssallinone.qb-view',
+  value,
+  ['existing', 'pending'],
+))
 onMounted(async () => {
   await refreshMainPage()
   schedulePendingImportPoll()
 })
 onBeforeUnmount(() => {
+  disposed = true
+  activeLoadId += 1
   window.clearTimeout(qbPollTimer)
   window.clearTimeout(rssPollTimer)
   window.clearTimeout(pendingImportPollTimer)
+  window.clearTimeout(analysisPollTimer)
 })
 </script>
 
@@ -1614,10 +1809,10 @@ onBeforeUnmount(() => {
           <div
             v-if="rows.length"
             class="selection-bar management-selection-row"
-            :class="{ 'has-selection': selectedKeys.length > 0 }"
+            :class="{ 'has-selection': selectedKeys.length > 0, 'has-pagination': total > cardPageSize }"
           >
           <span>已选 {{ selectedKeys.length }} 项</span>
-          <VBtn size="small" variant="text" @click="selectAllVisible">全选当前</VBtn>
+          <VBtn size="small" variant="text" @click="selectAllVisible">全选本页</VBtn>
           <VBtn size="small" variant="text" :disabled="!selectedKeys.length" @click="selectedKeys = []">取消选择</VBtn>
           <VSpacer />
           <div v-if="!selectionAllImported" class="selection-actions">
@@ -1687,6 +1882,13 @@ onBeforeUnmount(() => {
               @click="runMediaAction('delete_both')"
             >删除硬链接和源文件</VBtn>
           </div>
+          <CardPagination
+            v-if="total > cardPageSize"
+            class="toolbar-pagination"
+            :page="cardPage" :page-size="cardPageSize" :total="total"
+            :disabled="loading || Boolean(batchAction) || Boolean(itemBusyKey)"
+            @change="changeCardPage"
+          />
           </div>
         </div>
         <div v-if="rows.length" class="poster-grid">
@@ -1697,6 +1899,8 @@ onBeforeUnmount(() => {
             :mode="item.state === 'imported' ? 'imported' : 'pending'"
             :selected="selectedKeys.includes(itemKey(item))"
             :busy="itemBusyKey === itemKey(item)"
+            :analysis-task="analysisTask"
+            @analyze="runAnalysis"
             @toggle="toggleSelected"
             @refresh="refreshItem"
             @edit="openIdentify"
@@ -1706,6 +1910,12 @@ onBeforeUnmount(() => {
         </div>
         <VEmptyState v-else-if="!loading" icon="mdi-movie-open-outline" title="暂无媒体记录" />
         <VProgressLinear v-if="loading" indeterminate color="primary" />
+        <CardPagination
+          v-if="total > cardPageSize"
+          :page="cardPage" :page-size="cardPageSize" :total="total"
+          :disabled="loading || Boolean(batchAction) || Boolean(itemBusyKey)"
+          @change="changeCardPage"
+        />
       </section>
 
       <section v-else-if="activeTab === 'qb'">
@@ -1833,10 +2043,10 @@ onBeforeUnmount(() => {
           <div
             v-if="rows.length"
             class="selection-bar management-selection-row"
-            :class="{ 'has-selection': selectedKeys.length > 0 }"
+            :class="{ 'has-selection': selectedKeys.length > 0, 'has-pagination': total > cardPageSize }"
           >
             <span>已选 {{ selectedKeys.length }} 项</span>
-            <VBtn size="small" variant="text" @click="selectAllVisible">全选当前</VBtn>
+            <VBtn size="small" variant="text" @click="selectAllVisible">全选本页</VBtn>
             <VBtn size="small" variant="text" :disabled="!selectedKeys.length" @click="selectedKeys = []">取消选择</VBtn>
             <VSpacer />
             <div class="selection-actions">
@@ -1855,6 +2065,13 @@ onBeforeUnmount(() => {
                 </template>
               </VTooltip>
             </div>
+          <CardPagination
+            v-if="total > cardPageSize"
+            class="toolbar-pagination"
+            :page="cardPage" :page-size="cardPageSize" :total="total"
+            :disabled="loading || Boolean(batchAction) || Boolean(itemBusyKey)"
+            @change="changeCardPage"
+          />
           </div>
         </div>
         <div v-if="rows.length" class="poster-grid">
@@ -1865,6 +2082,8 @@ onBeforeUnmount(() => {
             mode="qb"
             :selected="selectedKeys.includes(itemKey(item))"
             :busy="itemBusyKey === itemKey(item)"
+            :analysis-task="analysisTask"
+            @analyze="runAnalysis"
             @toggle="toggleSelected"
             @refresh="refreshItem"
             @edit="openIdentify"
@@ -1873,6 +2092,12 @@ onBeforeUnmount(() => {
         </div>
         <VEmptyState v-else-if="!loading" icon="mdi-download-box-outline" title="暂无 qB 任务" />
         <VProgressLinear v-if="loading" indeterminate color="primary" />
+        <CardPagination
+          v-if="total > cardPageSize"
+          :page="cardPage" :page-size="cardPageSize" :total="total"
+          :disabled="loading || Boolean(batchAction) || Boolean(itemBusyKey)"
+          @change="changeCardPage"
+        />
       </section>
 
       <section v-else-if="activeTab === 'files'">
@@ -2442,6 +2667,30 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
+.management-selection-row.selection-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+.management-selection-row > *,
+.management-selection-row .selection-actions .v-btn {
+  flex-shrink: 0;
+}
+
+.management-selection-row .selection-actions,
+.management-selection-row .toolbar-pagination {
+  flex-wrap: nowrap;
+}
+
+.management-selection-row .toolbar-pagination {
+  margin-left: 8px;
+  padding: 0;
+}
+
+.toolbar-pagination :deep(.v-pagination__list) {
+  flex-wrap: nowrap;
+}
+
 .poster-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -2606,7 +2855,7 @@ onBeforeUnmount(() => {
     margin-left: auto;
   }
 
-  .management-selection-row:not(.has-selection) {
+  .management-selection-row:not(.has-selection):not(.has-pagination) {
     display: none;
   }
 

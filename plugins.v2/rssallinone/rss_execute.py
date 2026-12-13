@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .database import SQLiteStore, utc_now
+from .media_labels import MANDARIN_MEDIA_CATEGORIES, mandarin_category_policy
 from .rss_feed import (
     FetchResult,
     MAX_FEED_BYTES,
@@ -28,13 +29,6 @@ from .rss_site_labels import SiteHttpError, SiteLabelService
 RSS_RUN_TASK_TYPE = "rss_run"
 RETRY_DELAYS = (3, 10, 30)
 MAX_TORRENT_BYTES = 20 * 1024 * 1024
-MANDARIN_MEDIA_CATEGORIES = {
-    "",
-    "外语电影",
-    "动画电影",
-    "未识别",
-    "未分类",
-}
 
 
 class RssExecutionError(RuntimeError):
@@ -282,6 +276,32 @@ class MoviePilotRssGateway:
             return list(server.get_files(info_hash, retry=6, interval=0.5) or [])
         except Exception as error:
             raise RssExecutionError(f"读取 qB 文件列表失败：{error}") from error
+
+    @staticmethod
+    def get_torrent_name(server: Any, info_hash: str) -> str:
+        torrents, error = server.get_torrents(ids=[info_hash])
+        if not error:
+            for item in torrents or []:
+                if str(item.get("hash") or "").lower() == info_hash.lower():
+                    name = str(item.get("name") or item.get("title") or "").strip()
+                    if name:
+                        return name
+        raise RssExecutionError("读取 qB 任务名称失败")
+
+    @staticmethod
+    def rename_torrent_name(server: Any, info_hash: str, name: str) -> None:
+        server.qbc.torrents_rename(torrent_hash=info_hash, new_torrent_name=name)
+
+    @staticmethod
+    def pause_torrent(server: Any, info_hash: str) -> None:
+        for method_name in ("torrents_stop", "torrents_pause"):
+            method = getattr(server.qbc, method_name, None)
+            if callable(method):
+                result = method(torrent_hashes=[info_hash])
+                if result is False:
+                    raise RssExecutionError("qB 返回暂停失败")
+                return
+        raise RssExecutionError("qB 不支持暂停任务")
 
     @staticmethod
     def rename_torrent_file(
@@ -687,7 +707,7 @@ class RssExecutionService:
                                     str(prepared.get("title") or entry.title or ""),
                                 )
                             )
-                            defer_cn = not bool(media_category)
+                            defer_cn = mandarin_category_policy(media_category) == "pending"
                             allow_cn = bool(
                                 media_category
                                 and _allows_mandarin_category(media_category)
@@ -760,6 +780,32 @@ class RssExecutionService:
                         site_labels,
                         marker_rename,
                     )
+                    task_name = QbSourceRenameService(
+                        self.gateway, sleeper=self.sleeper,
+                    ).sync_task_name(
+                        server, info_hash, source_result=source_rename,
+                        rss_title=str(prepared.get("title") or entry.title or ""),
+                        rename_enabled=bool(config.get("rename_enabled")),
+                        rename_rules=config.get("rename_rules") or "",
+                        add_chinese_title=bool(config.get("add_chinese_title")),
+                        add_cn=bool(site_labels.get("mandarin_applied")),
+                        add_fx=bool(site_labels.get("effects")),
+                    )
+                    source_rename["task_name"] = task_name
+                    if task_name["status"] == "failed":
+                        source_rename["status"] = "failed"
+                        source_rename["error"] = task_name["error"]
+                        try:
+                            self.gateway.pause_torrent(server, info_hash)
+                        except Exception as error:
+                            source_rename["error"] += f"；暂停 qB 任务失败：{error}"
+                    if task_name["status"] in {"renamed", "failed"}:
+                        self._log(
+                            "info" if task_name["status"] == "renamed" else "warning",
+                            f"RSS一条龙：qB 任务名称同步：{info_hash}，"
+                            f"状态={task_name['status']}，原名={task_name['old_name']}，"
+                            f"目标={task_name['name']}，原因={task_name.get('error') or '已确认'}",
+                        )
                     warnings = []
                     if not limit_ok:
                         warnings.append("上传限速设置失败")

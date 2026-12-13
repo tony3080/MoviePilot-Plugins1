@@ -11,6 +11,7 @@ const _hoisted_4 = {
   key: 0,
   class: "text-caption text-error"
 };
+const _hoisted_5 = { class: "config-section-header" };
 
 const {computed,onMounted,ref} = await importShared('vue');
 
@@ -58,6 +59,11 @@ const defaults = {
   enabled: false,
   database_filename: 'rssallinone.db',
   inventory_root: '/SSD/云盘/strm/影视库',
+  media_analysis_enabled: false,
+  intro_detection_enabled: true,
+  mediainfo_path_mappings: [],
+  mediainfo_ffmpeg: '',
+  mediainfo_ffprobe: '',
   source_routes: defaultRoutes,
   cd2_grpc_addr: '',
   cd2_token: '',
@@ -135,6 +141,10 @@ function normalizeConfig(initial = {}) {
   const routeValue = parseStructured(initial.source_routes, defaultRoutes);
   const routes = Array.isArray(routeValue) ? routeValue : defaultRoutes;
   next.source_routes = routes.map(normalizeRoute);
+  const mappings = parseStructured(initial.mediainfo_path_mappings, []);
+  next.mediainfo_path_mappings = Array.isArray(mappings)
+    ? mappings.map(row => ({ strm_root: row.strm_root || '', json_root: row.json_root || '' }))
+    : [];
   delete next.category_groups;
   delete next.cd2_plugin_staging_root;
   return next
@@ -182,7 +192,7 @@ return (_ctx, _cache) => {
       color: "transparent"
     }, {
       default: _withCtx(() => [
-        _cache[32] || (_cache[32] = _createElementVNode("div", { class: "text-h6 ms-3" }, "RSS一条龙配置", -1)),
+        _cache[37] || (_cache[37] = _createElementVNode("div", { class: "text-h6 ms-3" }, "RSS一条龙配置", -1)),
         _createVNode(_component_VSpacer),
         _createVNode(_component_VTooltip, { text: "保存" }, {
           activator: _withCtx(({ props: tooltipProps }) => [
@@ -220,19 +230,25 @@ return (_ctx, _cache) => {
     }, {
       default: _withCtx(() => [
         _createVNode(_component_VTab, { value: "general" }, {
-          default: _withCtx(() => [...(_cache[33] || (_cache[33] = [
+          default: _withCtx(() => [...(_cache[38] || (_cache[38] = [
             _createTextVNode("常规", -1)
           ]))]),
           _: 1
         }),
         _createVNode(_component_VTab, { value: "cd2" }, {
-          default: _withCtx(() => [...(_cache[34] || (_cache[34] = [
+          default: _withCtx(() => [...(_cache[39] || (_cache[39] = [
             _createTextVNode("CloudDrive2", -1)
           ]))]),
           _: 1
         }),
+        _createVNode(_component_VTab, { value: "analysis" }, {
+          default: _withCtx(() => [...(_cache[40] || (_cache[40] = [
+            _createTextVNode("媒体信息与片头", -1)
+          ]))]),
+          _: 1
+        }),
         _createVNode(_component_VTab, { value: "external" }, {
-          default: _withCtx(() => [...(_cache[35] || (_cache[35] = [
+          default: _withCtx(() => [...(_cache[41] || (_cache[41] = [
             _createTextVNode("外部联动", -1)
           ]))]),
           _: 1
@@ -242,7 +258,7 @@ return (_ctx, _cache) => {
     }, 8, ["modelValue"]),
     _createVNode(_component_VWindow, {
       modelValue: section.value,
-      "onUpdate:modelValue": _cache[31] || (_cache[31] = $event => ((section).value = $event)),
+      "onUpdate:modelValue": _cache[36] || (_cache[36] = $event => ((section).value = $event)),
       class: "config-window"
     }, {
       default: _withCtx(() => [
@@ -293,14 +309,14 @@ return (_ctx, _cache) => {
                 _createVNode(_component_VCol, { cols: "12" }, {
                   default: _withCtx(() => [
                     _createElementVNode("div", _hoisted_2, [
-                      _cache[37] || (_cache[37] = _createElementVNode("div", { class: "text-subtitle-2" }, "源路径路由", -1)),
+                      _cache[43] || (_cache[43] = _createElementVNode("div", { class: "text-subtitle-2" }, "源路径路由", -1)),
                       _createVNode(_component_VBtn, {
                         size: "small",
                         variant: "text",
                         "prepend-icon": "mdi-plus",
                         onClick: addRoute
                       }, {
-                        default: _withCtx(() => [...(_cache[36] || (_cache[36] = [
+                        default: _withCtx(() => [...(_cache[42] || (_cache[42] = [
                           _createTextVNode(" 添加路由 ", -1)
                         ]))]),
                         _: 1
@@ -311,7 +327,7 @@ return (_ctx, _cache) => {
                       class: "route-table"
                     }, {
                       default: _withCtx(() => [
-                        _cache[38] || (_cache[38] = _createElementVNode("thead", null, [
+                        _cache[44] || (_cache[44] = _createElementVNode("thead", null, [
                           _createElementVNode("tr", null, [
                             _createElementVNode("th", null, "启用"),
                             _createElementVNode("th", null, "名称"),
@@ -407,7 +423,7 @@ return (_ctx, _cache) => {
         }),
         _createVNode(_component_VWindowItem, { value: "cd2" }, {
           default: _withCtx(() => [
-            _cache[40] || (_cache[40] = _createElementVNode("div", { class: "settings-section-title" }, "CloudDrive2 连接与路径", -1)),
+            _cache[46] || (_cache[46] = _createElementVNode("div", { class: "settings-section-title" }, "CloudDrive2 连接与路径", -1)),
             _createVNode(_component_VRow, null, {
               default: _withCtx(() => [
                 _createVNode(_component_VCol, {
@@ -475,7 +491,7 @@ return (_ctx, _cache) => {
                 }),
                 _createVNode(_component_VCol, { cols: "12" }, {
                   default: _withCtx(() => [
-                    _cache[39] || (_cache[39] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-2" }, "自动使用的本地硬链接根目录", -1)),
+                    _cache[45] || (_cache[45] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-2" }, "自动使用的本地硬链接根目录", -1)),
                     _createElementVNode("div", _hoisted_3, [
                       (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(stagingRoots.value, (root) => {
                         return (_openBlock(), _createBlock(_component_VChip, {
@@ -616,9 +632,152 @@ return (_ctx, _cache) => {
           ]),
           _: 1
         }),
+        _createVNode(_component_VWindowItem, { value: "analysis" }, {
+          default: _withCtx(() => [
+            _createVNode(_component_VRow, null, {
+              default: _withCtx(() => [
+                _createVNode(_component_VCol, {
+                  cols: "12",
+                  md: "6"
+                }, {
+                  default: _withCtx(() => [
+                    _createVNode(_component_VSwitch, {
+                      modelValue: config.value.media_analysis_enabled,
+                      "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => ((config.value.media_analysis_enabled) = $event)),
+                      label: "预计算媒体信息并生成 JSON",
+                      color: "primary"
+                    }, null, 8, ["modelValue"])
+                  ]),
+                  _: 1
+                }),
+                _createVNode(_component_VCol, {
+                  cols: "12",
+                  md: "6"
+                }, {
+                  default: _withCtx(() => [
+                    _createVNode(_component_VSwitch, {
+                      modelValue: config.value.intro_detection_enabled,
+                      "onUpdate:modelValue": _cache[16] || (_cache[16] = $event => ((config.value.intro_detection_enabled) = $event)),
+                      label: "检测剧集片头（前 10 分钟，同季至少 2 集）",
+                      color: "primary",
+                      disabled: !config.value.media_analysis_enabled
+                    }, null, 8, ["modelValue", "disabled"])
+                  ]),
+                  _: 1
+                }),
+                _createVNode(_component_VCol, { cols: "12" }, {
+                  default: _withCtx(() => [
+                    _createElementVNode("div", _hoisted_5, [
+                      _cache[48] || (_cache[48] = _createElementVNode("div", { class: "text-subtitle-2" }, "NAS 目录映射", -1)),
+                      _createVNode(_component_VBtn, {
+                        size: "small",
+                        variant: "text",
+                        "prepend-icon": "mdi-plus",
+                        onClick: _cache[17] || (_cache[17] = $event => (config.value.mediainfo_path_mappings.push({ strm_root: config.value.inventory_root, json_root: '' })))
+                      }, {
+                        default: _withCtx(() => [...(_cache[47] || (_cache[47] = [
+                          _createTextVNode("添加映射", -1)
+                        ]))]),
+                        _: 1
+                      })
+                    ]),
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(config.value.mediainfo_path_mappings, (mapping, index) => {
+                      return (_openBlock(), _createBlock(_component_VRow, {
+                        key: index,
+                        align: "center"
+                      }, {
+                        default: _withCtx(() => [
+                          _createVNode(_component_VCol, {
+                            cols: "12",
+                            md: "5"
+                          }, {
+                            default: _withCtx(() => [
+                              _createVNode(_component_VTextField, {
+                                modelValue: mapping.strm_root,
+                                "onUpdate:modelValue": $event => ((mapping.strm_root) = $event),
+                                label: "STRM 根目录",
+                                placeholder: "/SSD/云盘/strm/影视库"
+                              }, null, 8, ["modelValue", "onUpdate:modelValue"])
+                            ]),
+                            _: 2
+                          }, 1024),
+                          _createVNode(_component_VCol, {
+                            cols: "10",
+                            md: "6"
+                          }, {
+                            default: _withCtx(() => [
+                              _createVNode(_component_VTextField, {
+                                modelValue: mapping.json_root,
+                                "onUpdate:modelValue": $event => ((mapping.json_root) = $event),
+                                label: "JSON 根目录",
+                                placeholder: "/SSD/云盘/json/SSD/云盘/strm/影视库"
+                              }, null, 8, ["modelValue", "onUpdate:modelValue"])
+                            ]),
+                            _: 2
+                          }, 1024),
+                          _createVNode(_component_VCol, {
+                            cols: "2",
+                            md: "1"
+                          }, {
+                            default: _withCtx(() => [
+                              _createVNode(_component_VTooltip, { text: "删除映射" }, {
+                                activator: _withCtx(({ props: tooltipProps }) => [
+                                  _createVNode(_component_VBtn, _mergeProps({ ref_for: true }, tooltipProps, {
+                                    icon: "mdi-delete-outline",
+                                    variant: "text",
+                                    "aria-label": "删除媒体信息目录映射",
+                                    onClick: $event => (config.value.mediainfo_path_mappings.splice(index, 1))
+                                  }), null, 16, ["onClick"])
+                                ]),
+                                _: 2
+                              }, 1024)
+                            ]),
+                            _: 2
+                          }, 1024)
+                        ]),
+                        _: 2
+                      }, 1024))
+                    }), 128))
+                  ]),
+                  _: 1
+                }),
+                _createVNode(_component_VCol, {
+                  cols: "12",
+                  md: "6"
+                }, {
+                  default: _withCtx(() => [
+                    _createVNode(_component_VTextField, {
+                      modelValue: config.value.mediainfo_ffmpeg,
+                      "onUpdate:modelValue": _cache[18] || (_cache[18] = $event => ((config.value.mediainfo_ffmpeg) = $event)),
+                      label: "FFmpeg 可执行文件路径",
+                      placeholder: "自动查找 ffmpeg"
+                    }, null, 8, ["modelValue"])
+                  ]),
+                  _: 1
+                }),
+                _createVNode(_component_VCol, {
+                  cols: "12",
+                  md: "6"
+                }, {
+                  default: _withCtx(() => [
+                    _createVNode(_component_VTextField, {
+                      modelValue: config.value.mediainfo_ffprobe,
+                      "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((config.value.mediainfo_ffprobe) = $event)),
+                      label: "FFprobe 可执行文件路径",
+                      placeholder: "自动查找 ffprobe"
+                    }, null, 8, ["modelValue"])
+                  ]),
+                  _: 1
+                })
+              ]),
+              _: 1
+            })
+          ]),
+          _: 1
+        }),
         _createVNode(_component_VWindowItem, { value: "external" }, {
           default: _withCtx(() => [
-            _cache[41] || (_cache[41] = _createElementVNode("div", { class: "settings-section-title" }, "追更控制（Emby）", -1)),
+            _cache[49] || (_cache[49] = _createElementVNode("div", { class: "settings-section-title" }, "追更控制（Emby）", -1)),
             _createVNode(_component_VRow, null, {
               default: _withCtx(() => [
                 _createVNode(_component_VCol, {
@@ -628,7 +787,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.catchup_base_url,
-                      "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => ((config.value.catchup_base_url) = $event)),
+                      "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((config.value.catchup_base_url) = $event)),
                       label: "追更 Emby 地址 *",
                       placeholder: "http://192.168.110.31:8096"
                     }, null, 8, ["modelValue"])
@@ -642,7 +801,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.catchup_page_id,
-                      "onUpdate:modelValue": _cache[16] || (_cache[16] = $event => ((config.value.catchup_page_id) = $event)),
+                      "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((config.value.catchup_page_id) = $event)),
                       label: "追更插件 PageId *",
                       placeholder: "63c322:Settings"
                     }, null, 8, ["modelValue"])
@@ -656,7 +815,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.catchup_token,
-                      "onUpdate:modelValue": _cache[17] || (_cache[17] = $event => ((config.value.catchup_token) = $event)),
+                      "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((config.value.catchup_token) = $event)),
                       label: "追更 Emby Token *",
                       type: "password",
                       autocomplete: "new-password"
@@ -668,7 +827,7 @@ return (_ctx, _cache) => {
               _: 1
             }),
             _createVNode(_component_VDivider, { class: "settings-divider" }),
-            _cache[42] || (_cache[42] = _createElementVNode("div", { class: "settings-section-title" }, "外部扫库控制（SA）", -1)),
+            _cache[50] || (_cache[50] = _createElementVNode("div", { class: "settings-section-title" }, "外部扫库控制（SA）", -1)),
             _createVNode(_component_VRow, null, {
               default: _withCtx(() => [
                 _createVNode(_component_VCol, {
@@ -678,7 +837,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_base_url,
-                      "onUpdate:modelValue": _cache[18] || (_cache[18] = $event => ((config.value.scan_base_url) = $event)),
+                      "onUpdate:modelValue": _cache[23] || (_cache[23] = $event => ((config.value.scan_base_url) = $event)),
                       label: "SA 系统地址 *",
                       placeholder: "http://192.168.110.31:8095"
                     }, null, 8, ["modelValue"])
@@ -692,7 +851,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_username,
-                      "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((config.value.scan_username) = $event)),
+                      "onUpdate:modelValue": _cache[24] || (_cache[24] = $event => ((config.value.scan_username) = $event)),
                       label: "SA 登录账号 *"
                     }, null, 8, ["modelValue"])
                   ]),
@@ -705,7 +864,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_password,
-                      "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((config.value.scan_password) = $event)),
+                      "onUpdate:modelValue": _cache[25] || (_cache[25] = $event => ((config.value.scan_password) = $event)),
                       label: "SA 登录密码 *",
                       type: "password",
                       autocomplete: "new-password"
@@ -720,7 +879,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_setting_name,
-                      "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((config.value.scan_setting_name) = $event)),
+                      "onUpdate:modelValue": _cache[26] || (_cache[26] = $event => ((config.value.scan_setting_name) = $event)),
                       label: "SA 扫库配置名 *",
                       placeholder: "emby_server"
                     }, null, 8, ["modelValue"])
@@ -734,7 +893,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_target_name,
-                      "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((config.value.scan_target_name) = $event)),
+                      "onUpdate:modelValue": _cache[27] || (_cache[27] = $event => ((config.value.scan_target_name) = $event)),
                       label: "SA 扫库节点名 *",
                       hint: "必须和 SA 配置中的节点名称完全一致",
                       "persistent-hint": ""
@@ -746,7 +905,7 @@ return (_ctx, _cache) => {
               _: 1
             }),
             _createVNode(_component_VDivider, { class: "settings-divider" }),
-            _cache[43] || (_cache[43] = _createElementVNode("div", { class: "settings-section-title" }, "Emby 扫库与完成回调", -1)),
+            _cache[51] || (_cache[51] = _createElementVNode("div", { class: "settings-section-title" }, "Emby 扫库与完成回调", -1)),
             _createVNode(_component_VRow, null, {
               default: _withCtx(() => [
                 _createVNode(_component_VCol, {
@@ -756,7 +915,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.emby_scan_base_url,
-                      "onUpdate:modelValue": _cache[23] || (_cache[23] = $event => ((config.value.emby_scan_base_url) = $event)),
+                      "onUpdate:modelValue": _cache[28] || (_cache[28] = $event => ((config.value.emby_scan_base_url) = $event)),
                       label: "扫库 Emby 地址 *",
                       placeholder: "http://192.168.110.31:8096",
                       hint: "待入库完成后直接调用此 Emby 刷新媒体库",
@@ -772,7 +931,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.emby_scan_api_key,
-                      "onUpdate:modelValue": _cache[24] || (_cache[24] = $event => ((config.value.emby_scan_api_key) = $event)),
+                      "onUpdate:modelValue": _cache[29] || (_cache[29] = $event => ((config.value.emby_scan_api_key) = $event)),
                       label: "扫库 Emby API Key *",
                       type: "password",
                       autocomplete: "new-password"
@@ -787,7 +946,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_callback_secret,
-                      "onUpdate:modelValue": _cache[25] || (_cache[25] = $event => ((config.value.scan_callback_secret) = $event)),
+                      "onUpdate:modelValue": _cache[30] || (_cache[30] = $event => ((config.value.scan_callback_secret) = $event)),
                       label: "回调密钥 *",
                       type: "password",
                       autocomplete: "new-password"
@@ -802,7 +961,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_callback_server_name,
-                      "onUpdate:modelValue": _cache[26] || (_cache[26] = $event => ((config.value.scan_callback_server_name) = $event)),
+                      "onUpdate:modelValue": _cache[31] || (_cache[31] = $event => ((config.value.scan_callback_server_name) = $event)),
                       label: "Emby 服务器名称 *",
                       hint: "必须与 Emby 回调 JSON 中的 Server.Name 完全一致",
                       "persistent-hint": ""
@@ -817,7 +976,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_callback_server_id,
-                      "onUpdate:modelValue": _cache[27] || (_cache[27] = $event => ((config.value.scan_callback_server_id) = $event)),
+                      "onUpdate:modelValue": _cache[32] || (_cache[32] = $event => ((config.value.scan_callback_server_id) = $event)),
                       label: "Emby 服务器 ID",
                       hint: "可选；填写后还会校验回调 JSON 中的 Server.Id",
                       "persistent-hint": ""
@@ -832,7 +991,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_callback_task_id,
-                      "onUpdate:modelValue": _cache[28] || (_cache[28] = $event => ((config.value.scan_callback_task_id) = $event)),
+                      "onUpdate:modelValue": _cache[33] || (_cache[33] = $event => ((config.value.scan_callback_task_id) = $event)),
                       label: "Emby 扫库任务 ID",
                       hint: "任务 ID 与任务名称至少填写一项；优先使用 ID",
                       "persistent-hint": ""
@@ -847,7 +1006,7 @@ return (_ctx, _cache) => {
                   default: _withCtx(() => [
                     _createVNode(_component_VTextField, {
                       modelValue: config.value.scan_callback_task_name,
-                      "onUpdate:modelValue": _cache[29] || (_cache[29] = $event => ((config.value.scan_callback_task_name) = $event)),
+                      "onUpdate:modelValue": _cache[34] || (_cache[34] = $event => ((config.value.scan_callback_task_name) = $event)),
                       label: "Emby 扫库任务名称",
                       hint: "任务 ID 与任务名称至少填写一项",
                       "persistent-hint": ""
@@ -876,7 +1035,7 @@ return (_ctx, _cache) => {
                               default: _withCtx(() => [
                                 _createVNode(_component_VTextField, {
                                   modelValue: config.value.scan_callback_timeout,
-                                  "onUpdate:modelValue": _cache[30] || (_cache[30] = $event => ((config.value.scan_callback_timeout) = $event)),
+                                  "onUpdate:modelValue": _cache[35] || (_cache[35] = $event => ((config.value.scan_callback_timeout) = $event)),
                                   modelModifiers: { number: true },
                                   label: "扫库状态检查间隔（秒）",
                                   hint: "到达间隔后查询 Emby；仍在扫库则按相同间隔继续等待",
@@ -909,6 +1068,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-6cc3520e"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-118af60e"]]);
 
 export { Config as default };

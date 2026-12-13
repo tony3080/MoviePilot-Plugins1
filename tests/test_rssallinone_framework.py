@@ -141,6 +141,46 @@ class SQLiteFrameworkTest(unittest.TestCase):
             self.assertEqual(store.list_rss_history()["items"], [])
             self.assertEqual(store.counts()["file_mappings"], 0)
 
+    def test_reads_retry_external_lock_and_keep_business_records_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = database.SQLiteStore(Path(directory) / "state.db")
+            store.initialize()
+            store.upsert_media_item(self._media_record("existing"))
+            store._busy_timeout_ms = 20
+            store._write_retry_delays = (0.02, 0.04, 0.08)
+            blocker = sqlite3.connect(store.path)
+            blocker.execute("PRAGMA journal_mode=DELETE")
+            blocker.execute("BEGIN EXCLUSIVE")
+            results, errors = [], []
+            def read():
+                try:
+                    results.append(store.get_media_item("existing"))
+                except Exception as error:
+                    errors.append(error)
+            thread = threading.Thread(target=read)
+            thread.start()
+            time.sleep(0.08)
+            blocker.rollback()
+            blocker.close()
+            thread.join(timeout=2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(results[0]["id"], "existing")
+            self.assertEqual(store.counts()["media"], 1)
+
+    def test_connection_never_replays_reads_inside_transactions_or_write_statements(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = database.SQLiteStore(Path(directory) / "state.db")
+            store.initialize()
+            with store.connection() as connection:
+                retry = unittest.mock.Mock(side_effect=AssertionError("must not replay"))
+                connection.retry_read = retry
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute("SELECT id FROM media_items").fetchall()
+                connection.execute("CREATE TABLE retry_probe (id INTEGER)")
+                connection.execute("INSERT INTO retry_probe VALUES (1)")
+                retry.assert_not_called()
+
     def test_file_mappings_replace_source_and_target_pairs_atomically(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             store = database.SQLiteStore(Path(directory) / "rssallinone.db")
@@ -398,6 +438,56 @@ class SQLiteFrameworkTest(unittest.TestCase):
                 result["state_counts"],
                 {"identified": 1, "existing": 1},
             )
+
+    def test_media_categories_are_read_as_distinct_values(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = database.SQLiteStore(Path(directory) / "rssallinone.db")
+            store.initialize()
+            for media_id, category in (
+                ("media-a", "外语电影"),
+                ("media-b", "外语电影"),
+                ("media-c", "日韩剧"),
+                ("media-empty", ""),
+            ):
+                store.upsert_media_item({
+                    "id": media_id,
+                    "state": "identified",
+                    "title": media_id,
+                    "category": category,
+                })
+
+            self.assertEqual(
+                store.list_media_categories(),
+                sorted(["日韩剧", "外语电影"]),
+            )
+            store.upsert_media_item({
+                "id": "media-c", "state": "identified",
+                "title": "media-c", "category": "国产剧",
+            })
+            self.assertEqual(
+                store.list_media_categories(),
+                sorted(["国产剧", "外语电影"]),
+            )
+
+    def test_category_query_includes_values_beyond_the_old_media_page_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = database.SQLiteStore(Path(directory) / "rssallinone.db")
+            store.initialize()
+            with store.connection() as connection:
+                now = database.utc_now()
+                connection.executemany(
+                    """INSERT INTO media_items(
+                        id, state, title, category, created_at, updated_at
+                    ) VALUES (?, 'identified', ?, ?, ?, ?)""",
+                    [
+                        (str(index), f"{index:03}", "电影", now, now)
+                        for index in range(201)
+                    ] + [("last", "zzz", "纪录片", now, now)],
+                )
+            with patch.object(
+                store, "_decode_row", side_effect=AssertionError("Decoded full media"),
+            ):
+                self.assertEqual(store.list_media_categories(), ["电影", "纪录片"])
 
     def test_torrent_view_counts_respect_downloader_and_keyword(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -893,6 +983,8 @@ class RepositoryContractTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("'inventory-incomplete': inventoryIncomplete", card)
         self.assertIn("Boolean(inventory.value.refreshed_at)", card)
+        self.assertIn("inventory.value.refresh_mode === 'saved_file_mappings'", card)
+        self.assertIn('<div v-if="showInventory" class="inventory-slot">', card)
         self.assertIn("if (!inventoryCompared.value || totalFiles.value <= 0)", card)
         self.assertIn("existsCount.value === totalFiles.value", card)
         self.assertIn("if (inventoryComplete.value) return 'inventory-complete'", card)
@@ -909,8 +1001,12 @@ class RepositoryContractTest(unittest.TestCase):
         app_page = (
             PLUGIN_DIR / "src" / "components" / "AppPage.vue"
         ).read_text(encoding="utf-8")
-        self.assertIn("const mediaState = ref('identified')", app_page)
-        self.assertIn("const qbView = ref('pending')", app_page)
+        self.assertIn("'rssallinone.library-state'", app_page)
+        self.assertIn("'identified',\n))", app_page)
+        self.assertIn("'rssallinone.qb-view'", app_page)
+        self.assertIn("'pending',\n))", app_page)
+        self.assertIn("watch(mediaState, value => persistStoredView(", app_page)
+        self.assertIn("watch(qbView, value => persistStoredView(", app_page)
         self.assertNotIn("{ title: '全部', value: '' },", app_page)
         self.assertNotIn('<VBtn value="">全部</VBtn>', app_page)
 

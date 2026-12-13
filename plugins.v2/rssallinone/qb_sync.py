@@ -17,7 +17,13 @@ from urllib.parse import urlencode, urlparse, urlunparse
 from .database import SQLiteStore, utc_now
 from .inventory import LocalInventoryChecker, inventory_title_for_tmdb_folder
 from .layout import LibraryLayout
+from .media_labels import (
+    mandarin_category_policy, merge_label_choices, resolve_mandarin_labels,
+    task_labels_after_card_edit,
+)
 from .rss_feed import extract_torrent_id, mask_url
+from .rss_rename import task_name_sync_pending
+from .realtime_sources import restore_realtime_source, reuse_realtime_hardlinks
 
 
 QB_TASK_TYPE = "qb_refresh"
@@ -42,6 +48,7 @@ NAMING_META_FIELDS = (
     "video_encode",
     "audio_encode",
 )
+
 CUSTOMIZATION_EXCLUDED_TOKENS = {
     "中字",
     "字幕",
@@ -260,6 +267,211 @@ class RssTaskQbScope:
             "ignored_tasks": list(self.ignored_tasks),
         }
 
+
+def _split_movie_media_records(
+    store: SQLiteStore,
+    base_record: Dict[str, Any],
+    mappings: Sequence[Dict[str, Any]],
+    inventory_plan: Dict[str, Any],
+    path_plan: Dict[str, Any],
+    inventory_details: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Project each movie file into its own card without writing to the store."""
+
+    if len(mappings or ()) <= 1:
+        return []
+    item = dict(base_record)
+    details = copy.deepcopy(item.get("details") or {})
+    identity = str(item.get("id") or "").strip()
+    downloader = str(item.get("downloader_id") or "").strip()
+    info_hash = str(item.get("info_hash") or "").strip().lower()
+    if not identity or not downloader or not info_hash:
+        return []
+    parent_id = str(details.get("multi_version_parent_id") or identity).strip()
+    if not parent_id:
+        parent_id = identity
+
+    def index_of(row: Dict[str, Any], fallback: int = 0) -> int:
+        try:
+            return int(row.get("file_index", fallback))
+        except (TypeError, ValueError):
+            return fallback
+
+    def only_index(rows: Any, wanted: int) -> List[Dict[str, Any]]:
+        result = []
+        for fallback, row in enumerate(rows or []):
+            if not isinstance(row, dict):
+                continue
+            if index_of(row, fallback) == wanted:
+                result.append(copy.deepcopy(row))
+        return result
+
+    expected = inventory_plan.get("expected_files") or []
+    inventory_results = inventory_details.get("files") or []
+    records: List[Dict[str, Any]] = []
+    existing_cards = {
+        row["id"]: row for row in store.list_media_for_torrent(downloader, info_hash)
+    }
+    indexes = [index_of(row) for row in mappings]
+    if len(set(indexes)) != len(indexes):
+        raise ValueError("多版本文件索引重复，无法安全拆分卡片")
+    ordered_mappings = sorted(
+        (copy.deepcopy(row) for row in mappings if isinstance(row, dict)),
+        key=lambda row: index_of(row),
+    )
+    target_owners: Dict[str, set[int]] = {}
+    for mapping in ordered_mappings:
+        target = str(mapping.get("new_rel") or "").replace("\\", "/")
+        if target:
+            target_owners.setdefault(
+                PurePosixPath(target).with_suffix(".strm").as_posix().casefold(), set()
+            ).add(index_of(mapping))
+    for fallback, mapping in enumerate(ordered_mappings):
+        file_index = index_of(mapping, fallback)
+        card_id = parent_id if file_index == index_of(ordered_mappings[0]) else (
+            f"{parent_id}:file:{file_index}"
+        )
+        previous = existing_cards.get(card_id) or {}
+        if (previous.get("details") or {}).get("multi_version_parent_id"):
+            # Repeated qB synchronization must not reset another edition's
+            # manual identification, import result or failure/retry state.
+            previous["details"]["file_mappings"] = store.list_file_mappings(
+                downloader, info_hash, media_id=card_id
+            )
+            records.append(previous)
+            continue
+        mapping["media_id"] = card_id
+        expected_one = only_index(expected, file_index)
+        path_one = copy.deepcopy(path_plan)
+        path_one["inventory_files"] = only_index(
+            path_plan.get("inventory_files"), file_index
+        )
+        path_one["link_files"] = only_index(path_plan.get("link_files"), file_index)
+        inventory_one = copy.deepcopy(inventory_details)
+        inventory_one["files"] = only_index(inventory_results, file_index)
+        inventory_one["total_files"] = 1
+        inventory_one["total"] = 1
+        inventory_one["exists_count"] = sum(
+            1 for row in inventory_one["files"] if bool(row.get("inventory_exists"))
+        )
+        inventory_one["exists"] = inventory_one["exists_count"]
+        inventory_one["missing_count"] = 1 - inventory_one["exists_count"]
+        inventory_one["missing"] = inventory_one["missing_count"]
+        plan_one = copy.deepcopy(inventory_plan)
+        plan_one["expected_files"] = expected_one
+        plan_one["media_files"] = only_index(
+            inventory_plan.get("media_files"), file_index
+        )
+        source_name = str(mapping.get("source_relative_path") or "")
+        plan_one["plan_errors"] = [
+            copy.deepcopy(error)
+            for error in inventory_plan.get("plan_errors") or []
+            if (
+                error.get("file_index") == file_index
+                or error.get("source_name") == source_name
+                or not (error.get("source_name") or "file_index" in error)
+            )
+        ]
+        target = str(mapping.get("new_rel") or "").replace("\\", "/")
+        if target and len(target_owners.get(
+            PurePosixPath(target).with_suffix(".strm").as_posix().casefold(), ()
+        )) > 1:
+            plan_one["plan_errors"].append({
+                "file_index": file_index,
+                "source_name": source_name,
+                "reason": "同任务的不同文件生成相同目标，请完善 MP 自定义识别词后刷新卡片",
+            })
+        inventory_one["plan_errors"] = copy.deepcopy(plan_one["plan_errors"])
+        plan_one["total_files"] = 1
+        plan_one["expected_directory"] = (
+            PurePosixPath(
+                str((expected_one[0] if expected_one else {}).get("relative_path") or "")
+            ).parts[0]
+            if expected_one and PurePosixPath(
+                str(expected_one[0].get("relative_path") or "")
+            ).parts
+            else ""
+        )
+        plan_one["target_name"] = (
+            expected_one[0].get("relative_path") if expected_one else ""
+        )
+        plan_one["inventory_target_name"] = (
+            expected_one[0].get("inventory_relative_path") if expected_one else ""
+        )
+        detail_one = copy.deepcopy(details)
+        detail_one.update({
+            "multi_version_parent_id": parent_id,
+            "multi_version_index": file_index,
+            "version_count": 1,
+            "version_source_name": str(
+                mapping.get("source_relative_path")
+                or mapping.get("current_source_path")
+                or ""
+            ),
+            "inventory_plan": plan_one,
+            "path_plan": path_one,
+            "inventory": inventory_one,
+            "file_mappings": [mapping],
+        })
+        source = str(mapping.get("current_source_path") or "")
+        path_one["source_path"] = source
+        detail_one["source_files"] = [source] if source else []
+        detail_one["torrent"] = {
+            **(detail_one.get("torrent") or {}),
+            "size": int(mapping.get("file_size") or 0),
+        }
+        detail_one["source_identity"] = {
+            **(detail_one.get("source_identity") or {}),
+            "source_path": source,
+            "deletion_scope": "persisted_file_mappings_only",
+        }
+        realtime = detail_one.get("realtime_hardlink") or {}
+        if realtime.get("state") == "linked":
+            detail_one["realtime_hardlink"] = {
+                **realtime,
+                "content_path": source,
+                "files": only_index(realtime.get("files"), file_index),
+            }
+        recognition_meta = (
+            (expected_one[0].get("recognition") or {}).get("meta")
+            if expected_one else None
+        )
+        if recognition_meta:
+            detail_one["meta"] = copy.deepcopy(recognition_meta)
+        target = ""
+        if path_one.get("inventory_files"):
+            target = str(path_one["inventory_files"][0].get("path") or "")
+        if not target and expected_one:
+            target = str(expected_one[0].get("relative_path") or "")
+        record = {
+            **item,
+            "id": card_id,
+            "source_path": source or item.get("source_path") or "",
+            "source_name": PurePosixPath(str(
+                mapping.get("source_relative_path") or source
+            ).replace("\\", "/")).name,
+            "state": preserve_refresh_workflow_state(
+                item.get("state"),
+                "existing" if mapping.get("inventory_exists") and not plan_one["plan_errors"]
+                else "identified",
+            ),
+            "target_name": target,
+            "details": detail_one,
+            "created_at": (
+                item.get("created_at") or utc_now()
+                if card_id == parent_id
+                else utc_now()
+            ),
+            "updated_at": utc_now(),
+        }
+        if plan_one["plan_errors"]:
+            record["failure_code"] = "naming_conflict"
+            record["failure_message"] = str(plan_one["plan_errors"][0]["reason"])
+        records.append(record)
+
+    if len(records) <= 1:
+        return []
+    return records
 
 class MoviePilotQbGateway:
     """Narrow adapter around MoviePilot downloader, recognition, and naming."""
@@ -589,6 +801,23 @@ class MoviePilotQbGateway:
             if "sample" in lowered_parts or "sample" in source_path.stem.casefold():
                 ignored.append({"source_name": name, "reason": "样片文件"})
                 continue
+            if media_type == "movie":
+                extra_names = {
+                    "extras", "featurettes", "bonus", "bonuses", "trailers",
+                    "behind the scenes", "deleted scenes", "花絮", "预告片",
+                    "幕后花絮", "删减片段",
+                }
+                parent_names = {
+                    re.sub(r"[._-]+", " ", part).strip().casefold()
+                    for part in source_path.parts[:-1]
+                }
+                if parent_names & extra_names or re.match(
+                    r"^(?:trailer|featurette|deleted[ ._-]+scene)s?(?:[ ._-]|$)",
+                    source_path.stem,
+                    re.IGNORECASE,
+                ):
+                    ignored.append({"source_name": name, "reason": "花絮或预告片"})
+                    continue
             try:
                 size = max(0, int(raw.get("size") or 0))
             except (TypeError, ValueError):
@@ -608,9 +837,6 @@ class MoviePilotQbGateway:
                 "size": size,
             })
 
-        if media_type == "movie" and candidates:
-            candidates = [max(candidates, key=lambda item: item["size"])]
-
         naming_media = media
         normalized_title = str(title_override or "").strip()
         if normalized_title:
@@ -622,6 +848,7 @@ class MoviePilotQbGateway:
 
         expected_files: List[Dict[str, Any]] = []
         seen_paths = set()
+        seen_inventory_paths = set()
         for item in candidates:
             source_name = item["source_name"]
             source_path = Path(source_name.replace("\\", "/"))
@@ -630,7 +857,9 @@ class MoviePilotQbGateway:
                 file_meta = meta_path_class(path=source_path)
             else:
                 file_meta = metainfo_module.MetaInfo(title=source_path.name)
-            MoviePilotQbGateway.refresh_customization(file_meta, source_name)
+            MoviePilotQbGateway.refresh_customization(
+                file_meta, source_path.name
+            )
             inherited_fields = MoviePilotQbGateway.merge_naming_meta(
                 file_meta, torrent_meta
             )
@@ -658,23 +887,30 @@ class MoviePilotQbGateway:
             pure_path = PurePosixPath(relative_path)
             if not relative_path or pure_path.is_absolute() or ".." in pure_path.parts:
                 plan_errors.append({
+                    "file_index": item["file_index"],
                     "source_name": source_name,
                     "reason": f"MoviePilot 生成了无效目标路径：{relative_path}",
                 })
                 continue
             identity = pure_path.as_posix().casefold()
-            if identity in seen_paths:
-                plan_errors.append({
-                    "source_name": source_name,
-                    "reason": f"多个源文件生成了相同目标路径：{pure_path.as_posix()}",
-                })
-                continue
-            seen_paths.add(identity)
             inventory_path = (
                 pure_path.with_suffix(".strm")
                 if pure_path.suffix
                 else pure_path.with_name(f"{pure_path.name}.strm")
             )
+            inventory_identity = inventory_path.as_posix().casefold()
+            if identity in seen_paths or inventory_identity in seen_inventory_paths:
+                plan_errors.append({
+                    "file_index": item["file_index"],
+                    "source_name": source_name,
+                    "reason": f"多个源文件生成了相同目标路径：{pure_path.as_posix()}",
+                })
+                # Movie sources still need separate cards and download hardlinks.
+                # Import remains blocked by the naming errors.
+                if media_type != "movie":
+                    continue
+            seen_paths.add(identity)
+            seen_inventory_paths.add(inventory_identity)
             expected_files.append({
                 "file_index": item["file_index"],
                 "source_name": source_name,
@@ -707,6 +943,7 @@ class MoviePilotQbGateway:
             "media_type": media_type,
             "title_override": normalized_title,
             "total_files": len(candidates),
+            "media_files": candidates,
             "expected_files": expected_files,
             "ignored_files": ignored,
             "plan_errors": plan_errors,
@@ -768,15 +1005,19 @@ class MoviePilotQbGateway:
             setattr(file_meta, field, copy.deepcopy(fallback))
             inherited.append(field)
 
+        # The file-level result comes from MoviePilot's configured recognition
+        # words and carries the authoritative order.  A torrent-level value is
+        # only a fallback for files whose own parser produced no customization;
+        # prepending torrent tokens would reorder or fabricate editions.
         file_customization = getattr(file_meta, "customization", None)
         torrent_customization = getattr(torrent_meta, "customization", None)
-        merged_customization = MoviePilotQbGateway.merge_customizations(
-            torrent_customization,
-            file_customization,
-        )
-        if merged_customization and merged_customization != file_customization:
-            setattr(file_meta, "customization", merged_customization)
-            inherited.append("customization")
+        if not MoviePilotQbGateway._has_meta_value(file_customization):
+            fallback_customization = MoviePilotQbGateway.merge_customizations(
+                torrent_customization,
+            )
+            if fallback_customization:
+                setattr(file_meta, "customization", fallback_customization)
+                inherited.append("customization")
 
         current_words = list(getattr(file_meta, "apply_words", None) or [])
         fallback_words = list(getattr(torrent_meta, "apply_words", None) or [])
@@ -795,7 +1036,6 @@ class MoviePilotQbGateway:
         if not meta:
             return ""
         existing = getattr(meta, "customization", None)
-        detected = ""
         try:
             from app.core.meta.customization import CustomizationMatcher
             from app.core.meta.words import WordsMatcher
@@ -805,8 +1045,8 @@ class MoviePilotQbGateway:
                 title=prepared_title
             ) or ""
         except Exception:
-            detected = ""
-        merged = MoviePilotQbGateway.merge_customizations(detected, existing)
+            detected = existing
+        merged = MoviePilotQbGateway.merge_customizations(detected)
         setattr(meta, "customization", merged)
         return merged
 
@@ -1024,9 +1264,12 @@ class QbSyncService:
         if str(item.get("state") or "") == "imported":
             raise ValueError("已入库卡片只能执行库存复查")
 
+        restore_realtime_source(self.store, item)
         downloader_id = str(item.get("downloader_id") or "").strip()
         info_hash = str(item.get("info_hash") or "").strip().lower()
-        saved_mappings = self.store.list_file_mappings(downloader_id, info_hash)
+        saved_mappings = self.store.list_file_mappings(
+            downloader_id, info_hash, media_id=identity
+        )
         repaired_sources = _repair_saved_local_source_paths(item, saved_mappings)
         if repaired_sources:
             saved_mappings = self.store.replace_file_mappings(
@@ -1037,28 +1280,103 @@ class QbSyncService:
         local_files = _saved_local_torrent_files(item, saved_mappings)
         if not local_files:
             raise RuntimeError("已保存的本地媒体文件不存在，无法重新识别")
-        if isinstance(manual_labels, dict):
-            from .rss_rename import transform_name
+        previous_labels = copy.deepcopy((item.get("details") or {}).get("site_labels") or {})
+        labels = merge_label_choices(previous_labels, manual_labels)
+        edition_edit = isinstance(manual_labels, dict) and any(
+            key in manual_labels for key in ("extended", "directors_cut")
+        ) and bool(
+            labels.get("extended") or labels.get("directors_cut")
+            or previous_labels.get("extended") or previous_labels.get("directors_cut")
+            or previous_labels.get("edition_added")
+        )
+        if edition_edit or any(key in labels for key in ("mandarin", "mandarin_applied")):
+            label_override = _normalize_manual_override(
+                (item.get("details") or {}).get("manual_override")
+                if manual_override is None else manual_override
+            )
+            label_title = _saved_local_recognition_title(item, local_files)
+            if label_override.get("media_type") and label_override.get("tmdb_id"):
+                _, label_media = self.gateway.recognize_manual(
+                    label_title, label_override["media_type"], label_override["tmdb_id"],
+                    label_override.get("season"),
+                )
+            else:
+                _, label_media = self.gateway.recognize(label_title)
+            label_category = str(
+                label_override.get("category") or getattr(label_media, "category", "") or ""
+            ).strip()
+            labels, add_cn, remove_cn = resolve_mandarin_labels(labels, label_category)
+            from .rss_rename import transform_name, apply_edition_markers
             renamed_files = []
+            plans = []
             for file in local_files:
                 current = Path(file["current_source_path"])
                 new_name = transform_name(
                     current.name,
                     is_file=True,
-                    add_cn=bool(manual_labels.get("mandarin")),
-                    add_fx=bool(manual_labels.get("effects")),
+                    add_cn=add_cn,
+                    add_fx=bool(labels.get("effects")),
+                    remove_cn=remove_cn,
                 )
+                if edition_edit:
+                    new_name = apply_edition_markers(new_name, labels, file["index"])
                 target = current.with_name(new_name)
                 if target != current:
                     if target.exists() and target.resolve() != current.resolve():
                         raise RuntimeError(f"本地重命名目标已存在：{target}")
-                    current.rename(target)
-                renamed_files.append({
-                    **file,
-                    "name": PurePosixPath(file["name"].replace("\\", "/"))
-                    .with_name(target.name).as_posix(),
-                    "current_source_path": str(target.resolve(strict=True)),
-                })
+                plans.append((file, current, target))
+            # A live qB source must be renamed through qB, never behind its back.
+            qb_ops = {}
+            source_kind = str(((item.get("details") or {}).get("source_identity") or {}).get("kind") or "")
+            if edition_edit and source_kind != "realtime_hardlink" and any(old != new for _, old, new in plans):
+                torrents = self.gateway.list_torrents(downloader_id)
+                match = next((self.gateway.torrent_dict(row) for row in torrents
+                              if str(self.gateway.torrent_dict(row).get("hash") or "").lower() == info_hash), None)
+                if match:
+                    from .rss_rename import QbSourceRenameService, _file_payload
+                    server = self.gateway.get_server(downloader_id)
+                    service = QbSourceRenameService(self.gateway)
+                    qb_files = [_file_payload(row) for row in self.gateway.list_torrent_files(server, info_hash)]
+                    for file, old, target in plans:
+                        if old == target:
+                            continue
+                        matching = [row for row in qb_files if row.get("index") is not None and int(row["index"]) == int(file["index"])]
+                        if len(matching) != 1:
+                            raise RuntimeError("无法确认 qB 文件索引，未修改文件")
+                        relative = PurePosixPath(matching[0]["name"])
+                        if relative.is_absolute() or ".." in relative.parts:
+                            raise RuntimeError("qB 文件路径无效，未修改文件")
+                        save_path = str(match.get("save_path") or "").strip()
+                        candidates = [Path(save_path) / Path(*relative.parts)] if save_path and Path(save_path).is_absolute() else []
+                        if len(qb_files) == 1 and match.get("content_path"):
+                            candidates.append(Path(str(match["content_path"])))
+                        if not any(candidate.is_file() and os.path.samefile(old, candidate) and old.resolve() == candidate.resolve() for candidate in candidates):
+                            raise RuntimeError("无法确认卡片文件与 qB 文件路径一致，未修改文件")
+                        qb_ops[str(old)] = (service, server, relative.as_posix(), relative.with_name(target.name).as_posix())
+            completed = []
+            try:
+                for file, current, target in plans:
+                    if target != current:
+                        if str(current) in qb_ops:
+                            service, server, old_rel, new_rel = qb_ops[str(current)]
+                            service._rename_and_confirm(server, info_hash, kind="file", old_path=old_rel, new_path=new_rel)
+                        else:
+                            current.rename(target)
+                        completed.append((current, target))
+                    renamed_files.append({
+                        **file,
+                        "name": PurePosixPath(file["name"].replace("\\", "/"))
+                        .with_name(target.name).as_posix(),
+                        "current_source_path": str(target.resolve(strict=True)),
+                    })
+            except Exception:
+                for old, target in reversed(completed):
+                    if str(old) in qb_ops:
+                        service, server, old_rel, new_rel = qb_ops[str(old)]
+                        service._rename_and_confirm(server, info_hash, kind="file", old_path=new_rel, new_path=old_rel)
+                    elif target.exists():
+                        target.rename(old)
+                raise
             local_files = renamed_files
 
         refreshed_source_path = _refreshed_item_source_path(item, local_files)
@@ -1166,6 +1484,40 @@ class QbSyncService:
                         expected_files=inventory_plan.get("expected_files") or [],
                         media_type=media_type,
                     )
+                if details.get("multi_version_parent_id"):
+                    targets = {
+                        PurePosixPath(row["relative_path"]).with_suffix(".strm")
+                        .as_posix().casefold()
+                        for row in inventory_plan.get("expected_files") or []
+                    }
+                    for sibling in self.store.list_media_for_torrent(
+                        downloader_id, info_hash
+                    ):
+                        if (
+                            sibling.get("id") == identity
+                            or sibling.get("category") != category
+                        ):
+                            continue
+                        sibling_plan = (
+                            (sibling.get("details") or {}).get("inventory_plan") or {}
+                        )
+                        for row in sibling_plan.get("expected_files") or []:
+                            target = str(
+                                row.get("relative_path") or row.get("new_rel") or ""
+                            ).replace("\\", "/")
+                            if target and (
+                                PurePosixPath(target).with_suffix(".strm")
+                                .as_posix().casefold() in targets
+                            ):
+                                inventory_plan.setdefault("plan_errors", []).append({
+                                    "source_name": row.get("source_name") or "",
+                                    "reason": "同任务的不同文件生成相同目标，请完善 MP 自定义识别词后刷新卡片",
+                                })
+                    if inventory_plan.get("plan_errors"):
+                        failure_code = "naming_conflict"
+                        failure_message = (
+                            "同任务的不同文件生成相同目标，请完善 MP 自定义识别词后刷新卡片"
+                        )
                 inventory_state, inventory_details = self.inventory_checker.check_root(
                     path_plan.get("inventory_base") or "",
                     inventory_plan.get("expected_files") or [],
@@ -1229,28 +1581,39 @@ class QbSyncService:
             "recognized_title": recognized_media_title,
             "inventory_title": inventory_title,
         })
-        if isinstance(manual_labels, dict):
-            details["site_labels"] = {
-                **dict(details.get("site_labels") or {}),
-                "source": "manual",
-                "manual_override": True,
-                "mandarin": bool(manual_labels.get("mandarin")),
-                "effects": bool(manual_labels.get("effects")),
-                "mandarin_allowed": bool(manual_labels.get("mandarin")),
-                "mandarin_pending": False,
-                "mandarin_applied": bool(manual_labels.get("mandarin")),
-            }
-            details["manual_labels"] = details["site_labels"]
+        realtime = details.get("realtime_hardlink") or {}
+        if (
+            realtime.get("state") == "linked"
+            and (details.get("source_identity") or {}).get("kind") == "realtime_hardlink"
+        ):
+            targets = {int(row["index"]): row["current_source_path"] for row in local_files}
+            realtime = copy.deepcopy(realtime)
+            realtime["content_path"] = str(item.get("source_path") or "")
+            for row in realtime.get("files") or []:
+                if int(row["file_index"]) in targets:
+                    row["target"] = targets[int(row["file_index"])]
+            details["realtime_hardlink"] = realtime
+        if labels:
+            details["site_labels"] = labels
+            if isinstance(manual_labels, dict):
+                details["manual_labels"] = labels
         previous_state = str(item.get("state") or "")
         state = preserve_refresh_workflow_state(previous_state, state)
         previous_failure = str(item.get("failure_code") or "")
-        if not failure_code and previous_failure not in {
+        resolved_naming_failure = (
+            previous_failure == "pending_import_failed"
+            and item.get("failure_message") == "文件命名计划存在错误，请修正后重新识别再入库"
+            and bool(inventory_plan.get("expected_files"))
+            and not inventory_plan.get("plan_errors")
+        )
+        if not failure_code and not resolved_naming_failure and previous_failure not in {
             "recognition_failed",
             "missing_tmdb_id",
+            "naming_conflict",
         }:
             failure_code = previous_failure
             failure_message = str(item.get("failure_message") or "")
-        self.store.upsert_media_item({
+        base_record = {
             **item,
             "state": state,
             "media_type": media_type,
@@ -1264,17 +1627,79 @@ class QbSyncService:
             "failure_message": failure_message,
             "details": details,
             "updated_at": now,
-        })
+        }
+        if media and _valid_tmdb_id(tmdb_id) and media_type == "movie":
+            split_records = _split_movie_media_records(
+                self.store,
+                base_record,
+                refreshed_mappings,
+                inventory_plan,
+                path_plan,
+                inventory_details,
+            )
+            if split_records:
+                self.store.save_movie_edition_records(split_records)
+                if labels:
+                    history = self.store.latest_rss_history_for_torrent(
+                        downloader_id, info_hash
+                    )
+                    if history:
+                        self.store.upsert_rss_history({
+                            **history,
+                            "payload": {
+                                **(history.get("payload") or {}),
+                                "site_labels": labels,
+                                **(
+                                    {"realtime_hardlink": realtime}
+                                    if realtime.get("state") == "linked" else {}
+                                ),
+                            },
+                            "updated_at": now,
+                        })
+                return self.store.get_media_item(
+                    str((split_records[0] or {}).get("id") or identity)
+                ) or {}
+        self.store.upsert_media_item(base_record)
         if media and _valid_tmdb_id(tmdb_id):
             persisted = self.store.replace_file_mappings(
                 downloader_id,
                 info_hash,
                 refreshed_mappings,
+                media_id=identity,
             )
             details["file_mappings"] = persisted
             refreshed_item = self.store.get_media_item(identity) or {}
             refreshed_item["details"] = details
             self.store.upsert_media_item(refreshed_item)
+        if labels:
+            history = self.store.latest_rss_history_for_torrent(downloader_id, info_hash)
+            if history:
+                history_realtime = realtime
+                if details.get("multi_version_parent_id") and realtime.get("state") == "linked":
+                    previous_realtime = (history.get("payload") or {}).get("realtime_hardlink") or {}
+                    indexed_files = {
+                        int(row["file_index"]): row
+                        for row in previous_realtime.get("files") or []
+                    }
+                    indexed_files.update({
+                        int(row["file_index"]): row
+                        for row in realtime.get("files") or []
+                    })
+                    history_realtime = {
+                        **previous_realtime,
+                        "files": [indexed_files[key] for key in sorted(indexed_files)],
+                    }
+                self.store.upsert_rss_history({
+                    **history,
+                    "payload": {
+                        **(history.get("payload") or {}), "site_labels": (
+                            task_labels_after_card_edit(labels, (history.get("payload") or {}).get("site_labels") or {})
+                            if details.get("multi_version_parent_id") else labels
+                        ),
+                        **({"realtime_hardlink": history_realtime} if realtime.get("state") == "linked" else {}),
+                    },
+                    "updated_at": now,
+                })
         return self.store.get_media_item(identity) or {}
 
     def run(
@@ -1441,8 +1866,15 @@ class QbSyncService:
                         break
                     continue
                 try:
+                    if self._skip_cleaned_torrent(downloader.name, info_hash):
+                        succeeded += 1
+                        result["completed_skipped"] += 1
+                        self._update_progress(
+                            task_id, title, processed, succeeded, failed, total, result
+                        )
+                        continue
                     history = self.store.latest_rss_history_for_torrent(
-                        downloader.name, info_hash
+                        downloader.name, info_hash, include_archived=True
                     ) or {}
                     rule = scope.rule_for(
                         downloader.name,
@@ -1663,7 +2095,39 @@ class QbSyncService:
             downloader_id, info_hash
         ) or {}
 
+    def _skip_cleaned_torrent(self, downloader_id: str, info_hash: str) -> bool:
+        cleanup = self.store.get_torrent_cleanup(downloader_id, info_hash)
+        if not cleanup:
+            return False
+        if self.store.record_audit(
+            "realtime_hardlink_blocked", "torrent", f"{downloader_id}:{info_hash}",
+            "已完成清理，跳过自动识别及硬链接重建", cleanup, once=True,
+        ):
+            self._log("info", f"RSS一条龙：已完成清理，跳过重复处理：{downloader_id}/{info_hash}")
+        return True
+
     def _sync_one(
+        self, *, downloader: DownloaderView, raw: Dict[str, Any],
+        force_recognition: bool, **kwargs: Any,
+    ) -> str:
+        info_hash = str(raw.get("hash") or "").strip().lower()
+        with self.store.torrent_lifecycle_lock(downloader.name, info_hash):
+            if self._skip_cleaned_torrent(downloader.name, info_hash):
+                return "existing"
+            history = self.store.latest_rss_history_for_torrent(
+                downloader.name, info_hash, include_archived=True
+            ) or {}
+            if (
+                history.get("status") == "archived"
+                and (history.get("payload") or {}).get("completion_processed")
+                and not self.store.list_media_for_torrent(downloader.name, info_hash)
+            ):
+                return "existing"
+            return self._sync_one_locked(
+                downloader=downloader, raw=raw, force_recognition=force_recognition, **kwargs,
+            )
+
+    def _sync_one_locked(
         self,
         *,
         downloader: DownloaderView,
@@ -1690,9 +2154,21 @@ class QbSyncService:
         rss_history = self.store.latest_rss_history_for_torrent(
             downloader.name, info_hash
         ) or {}
+        if task_name_sync_pending(rss_history, title):
+            raise RuntimeError("qB 任务名尚未同步，暂缓识别；请确认任务名称后刷新")
         media_id = f"qb:{downloader.name}:{info_hash}"
         persisted_media = self.store.get_media_item(media_id) or {}
         persisted_media_state = str(persisted_media.get("state") or "")
+        edition_cards = [
+            card for card in self.store.list_media_for_torrent(downloader.name, info_hash)
+            if (card.get("details") or {}).get("multi_version_parent_id")
+        ]
+        if edition_cards and (completion_confirmed or _torrent_completed(raw)):
+            # Completed editions are refreshed by media id. Do not regenerate
+            # removed cards or overwrite individually edited/importing siblings.
+            return "existing" if all(
+                card.get("state") == "existing" for card in edition_cards
+            ) else "recognized"
         held_unidentified = bool(
             existing_details.get("manual_unidentified")
             or (persisted_media.get("details") or {}).get("manual_unidentified")
@@ -1778,12 +2254,7 @@ class QbSyncService:
             or {}
         )
         if explicit_manual_labels:
-            manual_labels.update({
-                "source": "manual",
-                "manual_override": True,
-                "mandarin": bool(requested_manual_labels.get("mandarin")),
-                "effects": bool(requested_manual_labels.get("effects")),
-            })
+            manual_labels = merge_label_choices(manual_labels, requested_manual_labels)
         if task_rule and task_rule.task_type == "manual":
             raw = dict(raw)
             comment_url = _extract_torrent_source_url(raw)
@@ -1841,6 +2312,9 @@ class QbSyncService:
                     not explicit_manual_labels
                     and (
                         force_manual_metadata_refresh
+                        or explicit_manual_labels and any(
+                            key in requested_manual_labels for key in ("extended", "directors_cut")
+                        )
                         or str(manual_labels.get("source") or "") != "manual"
                         or (
                             task_rule.add_chinese_title
@@ -1854,6 +2328,7 @@ class QbSyncService:
                     )
                 )
                 if needs_site_refresh:
+                    mandarin_was_applied = bool(manual_labels.get("mandarin_applied"))
                     refreshed_labels = label_service.detect(
                         access=access,
                         title=title,
@@ -1885,7 +2360,7 @@ class QbSyncService:
                         "mandarin_pending": bool(
                             manual_labels.get("mandarin")
                         ),
-                        "mandarin_applied": False,
+                        "mandarin_applied": mandarin_was_applied,
                     })
                 if stop_event and stop_event.is_set():
                     raise RuntimeError("手动添加处理已停止")
@@ -1920,6 +2395,9 @@ class QbSyncService:
                             and manual_labels.get("chinese_title")
                         )
                         or manual_labels.get("mandarin")
+                        or explicit_manual_labels and any(
+                            key in requested_manual_labels for key in ("extended", "directors_cut")
+                        )
                     )
                 ):
                     server = self.gateway.get_server(downloader.name)
@@ -1933,9 +2411,19 @@ class QbSyncService:
                         rename_enabled=bool(task_rule.rename_rules),
                         rename_rules=task_rule.rename_rules,
                         add_chinese_title=task_rule.add_chinese_title,
-                        add_cn=bool(manual_labels.get("mandarin")),
+                        add_cn=bool(
+                            manual_labels.get("mandarin")
+                            and manual_labels.get("mandarin_manual_override")
+                        ),
                         add_fx=bool(manual_labels.get("effects")),
+                        edition_labels=manual_labels if explicit_manual_labels and any(
+                            key in requested_manual_labels for key in ("extended", "directors_cut")
+                        ) else None,
                     )
+                    if explicit_manual_labels and rename_result.get("status") == "failed":
+                        raise RuntimeError(rename_result.get("error") or "qB 文件改名失败")
+                    if rename_result.get("edition_labels") is not None:
+                        manual_labels = rename_result["edition_labels"]
                     manual_labels["rename"] = rename_result
                     if rename_result.get("status") in {"renamed", "unchanged"}:
                         display_name = _rename_result_display_name(rename_result)
@@ -1974,6 +2462,8 @@ class QbSyncService:
             except Exception as error:
                 if stop_event and stop_event.is_set():
                     raise RuntimeError("手动添加处理已停止") from error
+                if explicit_manual_labels and any(key in requested_manual_labels for key in ("extended", "directors_cut")):
+                    raise
                 manual_labels = {"status": "failed", "reason": str(error)[:500]}
         if explicit_manual_labels and not (
             task_rule and task_rule.task_type == "manual" and task_rule.site_id
@@ -1988,9 +2478,19 @@ class QbSyncService:
                     rename_enabled=False,
                     rename_rules="",
                     add_chinese_title=False,
-                    add_cn=bool(manual_labels.get("mandarin")),
+                    add_cn=bool(
+                        manual_labels.get("mandarin")
+                        and manual_labels.get("mandarin_manual_override")
+                    ),
                     add_fx=bool(manual_labels.get("effects")),
+                    edition_labels=manual_labels if any(
+                        key in requested_manual_labels for key in ("extended", "directors_cut")
+                    ) else None,
                 )
+                if rename_result.get("status") == "failed" and any(key in requested_manual_labels for key in ("extended", "directors_cut")):
+                    raise RuntimeError(rename_result.get("error") or "qB 文件改名失败")
+                if rename_result.get("edition_labels") is not None:
+                    manual_labels = rename_result["edition_labels"]
                 manual_labels["rename"] = rename_result
                 if rename_result.get("status") in {"renamed", "unchanged"}:
                     display_name = _rename_result_display_name(rename_result)
@@ -1999,12 +2499,15 @@ class QbSyncService:
                         title = display_name
                         raw["title"] = display_name
                         raw["name"] = display_name
-                manual_labels.update({
-                    "mandarin_allowed": bool(manual_labels.get("mandarin")),
-                    "mandarin_pending": False,
-                    "mandarin_applied": bool(manual_labels.get("mandarin")),
-                })
+                if manual_labels.get("mandarin_manual_override"):
+                    manual_labels.update({
+                        "mandarin_allowed": bool(manual_labels.get("mandarin")),
+                        "mandarin_pending": False,
+                        "mandarin_applied": bool(manual_labels.get("mandarin")),
+                    })
             except Exception as error:
+                if any(key in requested_manual_labels for key in ("extended", "directors_cut")):
+                    raise
                 manual_labels["rename"] = {
                     "status": "failed",
                     "error": str(error)[:500],
@@ -2149,9 +2652,18 @@ class QbSyncService:
                 if rename_result and rename_result.get("status") != "failed":
                     # Re-read the renamed qB files and run recognition again so
                     # MoviePilot can derive the final customization markers.
+                    refreshed_raw = raw
+                    if rename_result.get("status") == "renamed":
+                        for torrent in self.gateway.list_torrents(downloader.name):
+                            candidate = self.gateway.torrent_dict(torrent)
+                            if str(candidate.get("hash") or "").strip().lower() == info_hash:
+                                refreshed_raw = candidate
+                                break
+                        else:
+                            raise RuntimeError("国配标签改名后 qB 任务已不存在，请从已保存文件刷新")
                     return self._sync_one(
                         downloader=downloader,
-                        raw=raw,
+                        raw=refreshed_raw,
                         force_recognition=True,
                         manual_override=override,
                         scope=scope,
@@ -2358,37 +2870,45 @@ class QbSyncService:
             and task_rule
             and task_rule.realtime_hardlink_enabled
             and not imported_record
-            and (
-                not realtime_already_linked
-                or (
-                    create_candidate
-                    and not bool(completion_payload.get("imported_to_library"))
-                )
-            )
         )
         if (
             realtime_candidate
             and task_rule
         ):
             try:
-                realtime_mappings = (
-                    bind_local_source_paths(file_mappings, local_torrent_files)
-                    if file_mappings
-                    else build_realtime_source_mappings(
-                        downloader_id=downloader.name,
-                        info_hash=info_hash,
-                        media_id=media_id,
-                        files=local_torrent_files,
-                    )
+                realtime_mappings = complete_realtime_source_mappings(
+                    downloader_id=downloader.name,
+                    info_hash=info_hash,
+                    media_id=media_id,
+                    mappings=file_mappings,
+                    files=local_torrent_files,
+                    inventory_plan=inventory_plan,
                 )
-                file_mappings, media_source_path, realtime_hardlink = (
-                    create_realtime_hardlinks(
-                        content_path=content_path,
-                        file_mappings=realtime_mappings,
-                        source_root=task_rule.realtime_source_root,
-                        link_root=task_rule.realtime_link_root,
+                if realtime_already_linked:
+                    file_mappings, media_source_path, realtime_hardlink = (
+                        extend_realtime_hardlinks(realtime_mappings, previous_realtime)
                     )
-                )
+                else:
+                    file_mappings, media_source_path, realtime_hardlink = (
+                        create_realtime_hardlinks(
+                            content_path=content_path,
+                            file_mappings=realtime_mappings,
+                            source_root=task_rule.realtime_source_root,
+                            link_root=task_rule.realtime_link_root,
+                        )
+                    )
+                if realtime_hardlink.get("created_count") or not realtime_already_linked:
+                    self.store.record_audit(
+                        "realtime_hardlink_created" if realtime_hardlink.get("created_count")
+                        else "realtime_hardlink_reused", "torrent",
+                        f"{downloader.name}:{info_hash}", "下载硬链接处理完成", {
+                            "media_id": media_id, "title": title,
+                            "files": realtime_hardlink.get("files") or [],
+                            "created_count": realtime_hardlink.get("created_count", 0),
+                            "reused_count": realtime_hardlink.get("reused_count", 0),
+                            "completed_at": realtime_hardlink.get("completed_at") or utc_now(),
+                        },
+                    )
                 details["file_mappings"] = file_mappings
                 details["realtime_hardlink"] = realtime_hardlink
                 details["source_identity"] = {
@@ -2411,6 +2931,18 @@ class QbSyncService:
                     )
             except Exception as error:
                 realtime_error = str(error)
+                self.store.record_audit(
+                    "realtime_hardlink_failed", "torrent", f"{downloader.name}:{info_hash}",
+                    "下载硬链接创建失败", {
+                        "media_id": media_id, "source_path": content_path,
+                        "source_root": task_rule.realtime_source_root,
+                        "link_root": task_rule.realtime_link_root,
+                        "files": [{"file_index": row.get("file_index"),
+                                   "source": row.get("current_source_path")}
+                                  for row in file_mappings],
+                        "error": realtime_error,
+                    },
+                )
                 realtime_hardlink = {
                     "enabled": True,
                     "source_root": task_rule.realtime_source_root,
@@ -2431,7 +2963,49 @@ class QbSyncService:
                         safe_to_delete=False,
                         details=hr_details,
                     )
-        if create_candidate and not imported_record:
+        split_records: List[Dict[str, Any]] = []
+        if (
+            create_candidate
+            and not imported_record
+            and media
+            and _valid_tmdb_id(tmdb_id)
+            and media_type == "movie"
+        ):
+            split_records = _split_movie_media_records(
+                self.store,
+                {
+                    "id": media_id,
+                    "state": media_state,
+                    "media_type": media_type,
+                    "title": media_title or title,
+                    "source_name": recognition_title,
+                    "source_path": media_source_path,
+                    "downloader_id": downloader.name,
+                    "info_hash": info_hash,
+                    "tmdb_id": tmdb_id,
+                    "season": season,
+                    "category": category,
+                    "target_name": target_name,
+                    "failure_code": (
+                        "realtime_hardlink_failed"
+                        if realtime_error else ""
+                    ),
+                    "failure_message": realtime_error or recognition_error,
+                    "rolled_back": bool(existing_media.get("rolled_back")),
+                    "details": details,
+                    "created_at": existing_media.get("created_at") or now,
+                    "updated_at": now,
+                },
+                file_mappings,
+                inventory_plan,
+                path_plan,
+                inventory_details,
+            )
+        if split_records:
+            self.store.save_movie_edition_records(
+                split_records, prepare_hashes=not bool(existing_media)
+            )
+        elif create_candidate and not imported_record:
             if not details.get("file_mappings"):
                 details["source_files"] = [
                     row["current_source_path"] for row in local_torrent_files
@@ -2478,7 +3052,7 @@ class QbSyncService:
                 or str(realtime_hardlink.get("state") or "") == "linked"
             )
         )
-        if should_persist_mappings:
+        if should_persist_mappings and not split_records:
             self.store.replace_file_mappings(
                 downloader.name,
                 info_hash,
@@ -2576,27 +3150,13 @@ class QbSyncService:
     ) -> Optional[Dict[str, Any]]:
         payload = dict(history.get("payload") or {})
         labels = dict(payload.get("site_labels") or {})
-        if not labels.get("mandarin_pending") or not labels.get("mandarin"):
+        if not labels.get("mandarin") and not labels.get("mandarin_applied"):
             return None
-        category_policy = _manual_mandarin_category_policy(category)
-        if category_policy == "pending":
-            labels["media_category"] = str(category or "").strip()
-            labels["mandarin_allowed"] = False
-            payload["site_labels"] = labels
-            self.store.upsert_rss_history({
-                **history,
-                "payload": payload,
-                "updated_at": utc_now(),
-            })
-            return None
-        if category_policy == "skip":
-            labels["mandarin_pending"] = False
-            labels["mandarin_skipped"] = True
-            labels["mandarin_allowed"] = False
-            labels["media_category"] = str(category or "").strip()
-            labels["mandarin_skip_reason"] = (
-                f"媒体分类“{category}”不检查国语标签"
-            )
+        resolved, add_cn, remove_cn = resolve_mandarin_labels(labels, category)
+        if not remove_cn and (not add_cn or labels.get("mandarin_applied")):
+            if resolved == labels:
+                return None
+            labels = resolved
             payload["site_labels"] = labels
             self.store.upsert_rss_history({
                 **history,
@@ -2614,8 +3174,9 @@ class QbSyncService:
                 rename_enabled=bool(str(rename_rules or "").strip()),
                 rename_rules=rename_rules,
                 add_chinese_title=False,
-                add_cn=True,
+                add_cn=add_cn,
                 add_fx=False,
+                remove_cn=remove_cn,
             )
         except Exception as error:
             self._log(
@@ -2625,11 +3186,7 @@ class QbSyncService:
             )
             return {"status": "failed", "error": str(error)}
         if result.get("status") != "failed":
-            labels["mandarin_pending"] = False
-            labels["mandarin_applied"] = True
-            labels["mandarin_allowed"] = True
-            labels["media_category"] = str(category or "").strip()
-            payload["site_labels"] = labels
+            payload["site_labels"] = resolved
             self.store.upsert_rss_history({
                 **history,
                 "payload": payload,
@@ -2645,7 +3202,7 @@ class QbSyncService:
                     )
             self._log(
                 "info",
-                f"RSS一条龙：延迟添加国配标签完成 "
+                f"RSS一条龙：{'移除' if remove_cn else '添加'}国配标签完成 "
                 f"{downloader_id}/{info_hash}，分类={category}",
             )
         return result
@@ -2826,7 +3383,7 @@ def _torrent_completed(torrent: Dict[str, Any]) -> bool:
 
 def _pending_mandarin_labels(history: Dict[str, Any]) -> bool:
     labels = (history.get("payload") or {}).get("site_labels") or {}
-    return bool(labels.get("mandarin_pending") and labels.get("mandarin"))
+    return bool(labels.get("mandarin") or labels.get("mandarin_applied"))
 
 
 def _allows_mandarin_category(category: object) -> bool:
@@ -2836,12 +3393,7 @@ def _allows_mandarin_category(category: object) -> bool:
 
 
 def _manual_mandarin_category_policy(category: object) -> str:
-    normalized = str(category or "").strip()
-    if not normalized:
-        return "pending"
-    if _allows_mandarin_category(normalized):
-        return "apply"
-    return "skip"
+    return mandarin_category_policy(category)
 
 
 def _completion_requires_processing(
@@ -2982,6 +3534,83 @@ def build_realtime_source_mappings(
             "details": {},
         })
     return mappings
+
+
+def complete_realtime_source_mappings(
+    *,
+    downloader_id: str,
+    info_hash: str,
+    media_id: str,
+    mappings: Sequence[Dict[str, Any]],
+    files: Sequence[Dict[str, Any]],
+    inventory_plan: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Keep valid download sources even when their import names cannot be used."""
+
+    selected = inventory_plan.get("media_files")
+    ignored = {
+        row.get("source_name") for row in inventory_plan.get("ignored_files") or []
+    }
+    indexes = {
+        int(row["file_index"]) for row in selected
+    } if selected is not None else None
+    sources = [
+        row for fallback, row in enumerate(files or [])
+        if row.get("name") not in ignored and (
+            indexes is None or int(row.get("index", fallback)) in indexes
+        )
+    ]
+    source_mappings = build_realtime_source_mappings(
+        downloader_id=downloader_id, info_hash=info_hash,
+        media_id=media_id, files=sources,
+    )
+    by_index = {int(row["file_index"]): row for row in mappings}
+    combined = []
+    for source in source_mappings:
+        planned = by_index.pop(int(source["file_index"]), {})
+        combined.append({**source, **planned})
+    # Some gateways only supply qB file records; preserve their planned sources.
+    combined.extend(by_index.values())
+    return bind_local_source_paths(combined, files)
+
+
+def extend_realtime_hardlinks(
+    mappings: Sequence[Dict[str, Any]],
+    record: Dict[str, Any],
+) -> Tuple[List[Dict[str, Any]], str, Dict[str, Any]]:
+    """Verify saved links before adding previously omitted download files."""
+
+    indexes = {int(row["file_index"]) for row in record.get("files") or []}
+    current_indexes = [int(row["file_index"]) for row in mappings]
+    if len(set(current_indexes)) != len(current_indexes):
+        raise ValueError("实时硬链接文件索引重复")
+    if not indexes.issubset(current_indexes):
+        raise ValueError("实时硬链接记录与当前文件索引不匹配")
+    existing = [row for row in mappings if int(row["file_index"]) in indexes]
+    verified, content, saved = reuse_realtime_hardlinks(existing, record)
+    missing = [row for row in mappings if int(row["file_index"]) not in indexes]
+    if not missing:
+        return verified, content, saved
+    source_root = Path(str(record["source_root"])).resolve(strict=True)
+    link_root = Path(str(record["link_root"])).resolve(strict=True)
+    content_root = Path(content).resolve(strict=True)
+    for mapping in missing:
+        source = Path(mapping["current_source_path"]).resolve(strict=True)
+        target = link_root / source.relative_to(source_root)
+        target.relative_to(content_root)
+    added, _, extra = create_realtime_hardlinks(
+        content_path="",
+        file_mappings=missing,
+        source_root=str(source_root),
+        link_root=str(link_root),
+    )
+    return sorted(verified + added, key=lambda row: int(row["file_index"])), content, {
+        **saved,
+        "files": saved["files"] + extra["files"],
+        "created_count": extra["created_count"],
+        "reused_count": len(verified) + extra["reused_count"],
+        "extended_at": utc_now(),
+    }
 
 
 def bind_local_source_paths(
@@ -3247,6 +3876,21 @@ def _saved_local_torrent_files(
     item: Dict[str, Any],
     mappings: Sequence[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
+    source_path = str(item.get("source_path") or "").strip()
+    # Movie cards created before multi-edition support persisted only the
+    # largest file. Re-scan the completed qB directory so a refresh can
+    # recover every downloaded edition without guessing from target names.
+    if (
+        str(item.get("media_type") or "").casefold() == "movie"
+        and not (item.get("details") or {}).get("multi_version_parent_id")
+        and str(item.get("downloader_id") or "").strip()
+        and str(item.get("downloader_id") or "").strip().upper() != "FILE"
+        and source_path
+        and Path(source_path).is_dir()
+    ):
+        discovered = _discover_local_torrent_files(source_path)
+        if discovered:
+            return discovered
     result = []
     for fallback_index, mapping in enumerate(mappings or []):
         raw_path = str(mapping.get("current_source_path") or "").strip()
@@ -3273,6 +3917,8 @@ def _saved_local_torrent_files(
         })
     if result:
         return sorted(result, key=lambda value: int(value["index"]))
+    if (item.get("details") or {}).get("multi_version_parent_id"):
+        return []
     return _discover_local_torrent_files(item.get("source_path") or "")
 
 
@@ -3376,6 +4022,8 @@ def _saved_local_recognition_title(
     item: Dict[str, Any],
     files: Sequence[Dict[str, Any]],
 ) -> str:
+    if (item.get("details") or {}).get("multi_version_parent_id") and files:
+        return Path(str(files[0].get("current_source_path") or files[0].get("name"))).name
     source_path = str(item.get("source_path") or "").strip()
     if source_path:
         source = Path(source_path).expanduser()
@@ -3431,6 +4079,8 @@ def _restore_saved_source_paths(
         )
         previous_details = dict(previous.get("details") or {})
         previous_details.update(updated.get("details") or {})
+        if previous_details.get("realtime_hardlink_path"):
+            previous_details["realtime_hardlink_path"] = updated["current_source_path"]
         updated["details"] = previous_details
         result.append(updated)
     return result

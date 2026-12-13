@@ -37,6 +37,11 @@ const defaults = {
   enabled: false,
   database_filename: 'rssallinone.db',
   inventory_root: '/SSD/云盘/strm/影视库',
+  media_analysis_enabled: false,
+  intro_detection_enabled: true,
+  mediainfo_path_mappings: [],
+  mediainfo_ffmpeg: '',
+  mediainfo_ffprobe: '',
   source_routes: defaultRoutes,
   cd2_grpc_addr: '',
   cd2_token: '',
@@ -114,6 +119,10 @@ function normalizeConfig(initial = {}) {
   const routeValue = parseStructured(initial.source_routes, defaultRoutes)
   const routes = Array.isArray(routeValue) ? routeValue : defaultRoutes
   next.source_routes = routes.map(normalizeRoute)
+  const mappings = parseStructured(initial.mediainfo_path_mappings, [])
+  next.mediainfo_path_mappings = Array.isArray(mappings)
+    ? mappings.map(row => ({ strm_root: row.strm_root || '', json_root: row.json_root || '' }))
+    : []
   delete next.category_groups
   delete next.cd2_plugin_staging_root
   return next
@@ -170,6 +179,7 @@ onMounted(() => {
     <VTabs v-model="section" density="compact" color="primary" class="config-tabs">
       <VTab value="general">常规</VTab>
       <VTab value="cd2">CloudDrive2</VTab>
+      <VTab value="analysis">媒体信息与片头</VTab>
       <VTab value="external">外部联动</VTab>
     </VTabs>
 
@@ -355,6 +365,44 @@ onMounted(() => {
             </VExpansionPanelText>
           </VExpansionPanel>
         </VExpansionPanels>
+      </VWindowItem>
+
+      <VWindowItem value="analysis">
+        <VRow>
+          <VCol cols="12" md="6">
+            <VSwitch v-model="config.media_analysis_enabled" label="预计算媒体信息并生成 JSON" color="primary" />
+          </VCol>
+          <VCol cols="12" md="6">
+            <VSwitch v-model="config.intro_detection_enabled" label="检测剧集片头（前 10 分钟，同季至少 2 集）" color="primary" :disabled="!config.media_analysis_enabled" />
+          </VCol>
+          <VCol cols="12">
+            <div class="config-section-header">
+              <div class="text-subtitle-2">NAS 目录映射</div>
+              <VBtn size="small" variant="text" prepend-icon="mdi-plus" @click="config.mediainfo_path_mappings.push({ strm_root: config.inventory_root, json_root: '' })">添加映射</VBtn>
+            </div>
+            <VRow v-for="(mapping, index) in config.mediainfo_path_mappings" :key="index" align="center">
+              <VCol cols="12" md="5">
+                <VTextField v-model="mapping.strm_root" label="STRM 根目录" placeholder="/SSD/云盘/strm/影视库" />
+              </VCol>
+              <VCol cols="10" md="6">
+                <VTextField v-model="mapping.json_root" label="JSON 根目录" placeholder="/SSD/云盘/json/SSD/云盘/strm/影视库" />
+              </VCol>
+              <VCol cols="2" md="1">
+                <VTooltip text="删除映射">
+                  <template #activator="{ props: tooltipProps }">
+                    <VBtn v-bind="tooltipProps" icon="mdi-delete-outline" variant="text" aria-label="删除媒体信息目录映射" @click="config.mediainfo_path_mappings.splice(index, 1)" />
+                  </template>
+                </VTooltip>
+              </VCol>
+            </VRow>
+          </VCol>
+          <VCol cols="12" md="6">
+            <VTextField v-model="config.mediainfo_ffmpeg" label="FFmpeg 可执行文件路径" placeholder="自动查找 ffmpeg" />
+          </VCol>
+          <VCol cols="12" md="6">
+            <VTextField v-model="config.mediainfo_ffprobe" label="FFprobe 可执行文件路径" placeholder="自动查找 ffprobe" />
+          </VCol>
+        </VRow>
       </VWindowItem>
 
       <VWindowItem value="external">

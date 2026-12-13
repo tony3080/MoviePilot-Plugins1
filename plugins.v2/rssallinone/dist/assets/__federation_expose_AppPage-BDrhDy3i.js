@@ -1,20 +1,20 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
 import { _ as _export_sfc } from './_plugin-vue_export-helper-pcqpp-6-.js';
 
-const {toDisplayString:_toDisplayString$4,createElementVNode:_createElementVNode$4,resolveComponent:_resolveComponent$4,createVNode:_createVNode$4,createTextVNode:_createTextVNode$4,withCtx:_withCtx$4,mergeProps:_mergeProps$2,openBlock:_openBlock$4,createBlock:_createBlock$4,createCommentVNode:_createCommentVNode$4,renderList:_renderList$2,Fragment:_Fragment$2,createElementBlock:_createElementBlock$3,withModifiers:_withModifiers$1} = await importShared('vue');
+const {toDisplayString:_toDisplayString$5,createElementVNode:_createElementVNode$5,resolveComponent:_resolveComponent$5,createVNode:_createVNode$5,createTextVNode:_createTextVNode$4,withCtx:_withCtx$4,mergeProps:_mergeProps$2,openBlock:_openBlock$5,createBlock:_createBlock$4,createCommentVNode:_createCommentVNode$4,renderList:_renderList$3,Fragment:_Fragment$3,createElementBlock:_createElementBlock$4,withModifiers:_withModifiers$1} = await importShared('vue');
 
 
-const _hoisted_1$4 = { class: "rss-editor" };
-const _hoisted_2$4 = { class: "rss-toolbar" };
+const _hoisted_1$5 = { class: "rss-editor" };
+const _hoisted_2$5 = { class: "rss-toolbar" };
 const _hoisted_3$4 = { class: "text-caption text-medium-emphasis" };
 const _hoisted_4$4 = { class: "task-title" };
 const _hoisted_5$3 = { class: "switch-grid" };
 
-const {computed: computed$4,nextTick,ref: ref$2,watch: watch$2} = await importShared('vue');
+const {computed: computed$5,nextTick,ref: ref$2,watch: watch$2} = await importShared('vue');
 
 
 
-const _sfc_main$4 = {
+const _sfc_main$5 = {
   __name: 'RssTaskEditor',
   props: {
   items: { type: Array, default: () => [] },
@@ -59,13 +59,13 @@ const taskTypeOptions = [
   { title: '手动添加', value: 'manual' },
 ];
 
-const downloaderOptions = computed$4(() => props.downloaders.map(item => ({
+const downloaderOptions = computed$5(() => props.downloaders.map(item => ({
   title: `${item.name}${item.default ? ' · 默认' : ''}${item.ready ? '' : ' · 未就绪'}`,
   value: item.name,
   disabled: !item.enabled,
 })));
 
-const siteOptions = computed$4(() => [
+const siteOptions = computed$5(() => [
   { title: '不使用站点标签识别', value: '' },
   ...props.sites.map(item => ({
     title: `${item.name || item.domain}${item.enabled ? '' : ' · 未启用'}`,
@@ -202,28 +202,28 @@ watch$2(
 );
 
 return (_ctx, _cache) => {
-  const _component_VSpacer = _resolveComponent$4("VSpacer");
-  const _component_VBtn = _resolveComponent$4("VBtn");
-  const _component_VTooltip = _resolveComponent$4("VTooltip");
-  const _component_VAlert = _resolveComponent$4("VAlert");
-  const _component_VSwitch = _resolveComponent$4("VSwitch");
-  const _component_VChip = _resolveComponent$4("VChip");
-  const _component_VExpansionPanelTitle = _resolveComponent$4("VExpansionPanelTitle");
-  const _component_VTextField = _resolveComponent$4("VTextField");
-  const _component_VCol = _resolveComponent$4("VCol");
-  const _component_VSelect = _resolveComponent$4("VSelect");
-  const _component_VTextarea = _resolveComponent$4("VTextarea");
-  const _component_VRow = _resolveComponent$4("VRow");
-  const _component_VDivider = _resolveComponent$4("VDivider");
-  const _component_VExpansionPanelText = _resolveComponent$4("VExpansionPanelText");
-  const _component_VExpansionPanel = _resolveComponent$4("VExpansionPanel");
-  const _component_VExpansionPanels = _resolveComponent$4("VExpansionPanels");
+  const _component_VSpacer = _resolveComponent$5("VSpacer");
+  const _component_VBtn = _resolveComponent$5("VBtn");
+  const _component_VTooltip = _resolveComponent$5("VTooltip");
+  const _component_VAlert = _resolveComponent$5("VAlert");
+  const _component_VSwitch = _resolveComponent$5("VSwitch");
+  const _component_VChip = _resolveComponent$5("VChip");
+  const _component_VExpansionPanelTitle = _resolveComponent$5("VExpansionPanelTitle");
+  const _component_VTextField = _resolveComponent$5("VTextField");
+  const _component_VCol = _resolveComponent$5("VCol");
+  const _component_VSelect = _resolveComponent$5("VSelect");
+  const _component_VTextarea = _resolveComponent$5("VTextarea");
+  const _component_VRow = _resolveComponent$5("VRow");
+  const _component_VDivider = _resolveComponent$5("VDivider");
+  const _component_VExpansionPanelText = _resolveComponent$5("VExpansionPanelText");
+  const _component_VExpansionPanel = _resolveComponent$5("VExpansionPanel");
+  const _component_VExpansionPanels = _resolveComponent$5("VExpansionPanels");
 
-  return (_openBlock$4(), _createElementBlock$3("div", _hoisted_1$4, [
-    _createElementVNode$4("div", _hoisted_2$4, [
-      _createElementVNode$4("span", _hoisted_3$4, _toDisplayString$4(tasks.value.length) + " 条任务", 1),
-      _createVNode$4(_component_VSpacer),
-      _createVNode$4(_component_VBtn, {
+  return (_openBlock$5(), _createElementBlock$4("div", _hoisted_1$5, [
+    _createElementVNode$5("div", _hoisted_2$5, [
+      _createElementVNode$5("span", _hoisted_3$4, _toDisplayString$5(tasks.value.length) + " 条任务", 1),
+      _createVNode$5(_component_VSpacer),
+      _createVNode$5(_component_VBtn, {
         "prepend-icon": __props.rssEnabled ? 'mdi-pause-circle-outline' : 'mdi-play-circle-outline',
         color: __props.rssEnabled ? 'warning' : 'success',
         variant: "tonal",
@@ -231,13 +231,13 @@ return (_ctx, _cache) => {
         onClick: _cache[0] || (_cache[0] = $event => (emit('control', !__props.rssEnabled)))
       }, {
         default: _withCtx$4(() => [
-          _createTextVNode$4(_toDisplayString$4(__props.rssEnabled ? '暂停 RSS 调度' : '恢复 RSS 调度'), 1)
+          _createTextVNode$4(_toDisplayString$5(__props.rssEnabled ? '暂停 RSS 调度' : '恢复 RSS 调度'), 1)
         ]),
         _: 1
       }, 8, ["prepend-icon", "color", "loading"]),
-      _createVNode$4(_component_VTooltip, { text: "重新读取" }, {
+      _createVNode$5(_component_VTooltip, { text: "重新读取" }, {
         activator: _withCtx$4(({ props: tooltipProps }) => [
-          _createVNode$4(_component_VBtn, _mergeProps$2(tooltipProps, {
+          _createVNode$5(_component_VBtn, _mergeProps$2(tooltipProps, {
             icon: "mdi-refresh",
             variant: "text",
             loading: __props.loading,
@@ -247,7 +247,7 @@ return (_ctx, _cache) => {
         ]),
         _: 1
       }),
-      _createVNode$4(_component_VBtn, {
+      _createVNode$5(_component_VBtn, {
         "prepend-icon": "mdi-plus",
         variant: "text",
         onClick: addTask
@@ -257,7 +257,7 @@ return (_ctx, _cache) => {
         ]))]),
         _: 1
       }),
-      _createVNode$4(_component_VBtn, {
+      _createVNode$5(_component_VBtn, {
         "prepend-icon": "mdi-content-save",
         color: "primary",
         variant: "tonal",
@@ -271,7 +271,7 @@ return (_ctx, _cache) => {
       }, 8, ["loading"])
     ]),
     (tasks.value.length === 0)
-      ? (_openBlock$4(), _createBlock$4(_component_VAlert, {
+      ? (_openBlock$5(), _createBlock$4(_component_VAlert, {
           key: 0,
           type: "info",
           variant: "tonal"
@@ -281,7 +281,7 @@ return (_ctx, _cache) => {
           ]))]),
           _: 1
         }))
-      : (_openBlock$4(), _createBlock$4(_component_VExpansionPanels, {
+      : (_openBlock$5(), _createBlock$4(_component_VExpansionPanels, {
           key: 1,
           modelValue: expanded.value,
           "onUpdate:modelValue": _cache[9] || (_cache[9] = $event => ((expanded).value = $event)),
@@ -289,16 +289,16 @@ return (_ctx, _cache) => {
           class: "task-panels"
         }, {
           default: _withCtx$4(() => [
-            (_openBlock$4(true), _createElementBlock$3(_Fragment$2, null, _renderList$2(tasks.value, (task, index) => {
-              return (_openBlock$4(), _createBlock$4(_component_VExpansionPanel, {
+            (_openBlock$5(true), _createElementBlock$4(_Fragment$3, null, _renderList$3(tasks.value, (task, index) => {
+              return (_openBlock$5(), _createBlock$4(_component_VExpansionPanel, {
                 key: task.id,
                 value: task.id
               }, {
                 default: _withCtx$4(() => [
-                  _createVNode$4(_component_VExpansionPanelTitle, null, {
+                  _createVNode$5(_component_VExpansionPanelTitle, null, {
                     default: _withCtx$4(() => [
-                      _createElementVNode$4("div", _hoisted_4$4, [
-                        _createVNode$4(_component_VSwitch, {
+                      _createElementVNode$5("div", _hoisted_4$4, [
+                        _createVNode$5(_component_VSwitch, {
                           modelValue: task.enabled,
                           "onUpdate:modelValue": $event => ((task.enabled) = $event),
                           density: "compact",
@@ -306,27 +306,27 @@ return (_ctx, _cache) => {
                           color: "primary",
                           onClick: _cache[2] || (_cache[2] = _withModifiers$1(() => {}, ["stop"]))
                         }, null, 8, ["modelValue", "onUpdate:modelValue"]),
-                        _createElementVNode$4("strong", null, _toDisplayString$4(task.name || `RSS任务 ${index + 1}`), 1),
+                        _createElementVNode$5("strong", null, _toDisplayString$5(task.name || `RSS任务 ${index + 1}`), 1),
                         (task.config.qb_category)
-                          ? (_openBlock$4(), _createBlock$4(_component_VChip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VChip, {
                               key: 0,
                               size: "small",
                               variant: "tonal"
                             }, {
                               default: _withCtx$4(() => [
-                                _createTextVNode$4(_toDisplayString$4(task.config.qb_category), 1)
+                                _createTextVNode$4(_toDisplayString$5(task.config.qb_category), 1)
                               ]),
                               _: 2
                             }, 1024))
                           : _createCommentVNode$4("", true),
-                        _createVNode$4(_component_VSpacer),
+                        _createVNode$5(_component_VSpacer),
                         (task.config.task_type === 'rss')
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 1,
                               text: "立即执行已保存配置"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-play-circle-outline",
                                   size: "small",
                                   variant: "text",
@@ -341,12 +341,12 @@ return (_ctx, _cache) => {
                             }, 1024))
                           : _createCommentVNode$4("", true),
                         (task.config.task_type === 'manual')
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 2,
                               text: "试跑一条"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-debug-step-over",
                                   size: "small",
                                   variant: "text",
@@ -361,12 +361,12 @@ return (_ctx, _cache) => {
                             }, 1024))
                           : _createCommentVNode$4("", true),
                         (task.config.task_type === 'manual')
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 3,
                               text: "自动处理剩余项目"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-play-circle-outline",
                                   size: "small",
                                   variant: "text",
@@ -381,12 +381,12 @@ return (_ctx, _cache) => {
                             }, 1024))
                           : _createCommentVNode$4("", true),
                         (task.config.task_type === 'manual' && __props.runningTaskId === task.id)
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 4,
                               text: "立刻停止手动处理"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-stop-circle-outline",
                                   size: "small",
                                   variant: "text",
@@ -401,12 +401,12 @@ return (_ctx, _cache) => {
                             }, 1024))
                           : _createCommentVNode$4("", true),
                         (task.config.task_type === 'manual')
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 5,
                               text: "清理手动添加 qB 记录"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-broom-outline",
                                   size: "small",
                                   variant: "text",
@@ -420,12 +420,12 @@ return (_ctx, _cache) => {
                             }, 1024))
                           : _createCommentVNode$4("", true),
                         (task.config.task_type === 'manual')
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 6,
                               text: "修复存量国配"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-flag-remove-outline",
                                   size: "small",
                                   variant: "text",
@@ -439,12 +439,12 @@ return (_ctx, _cache) => {
                             }, 1024))
                           : _createCommentVNode$4("", true),
                         (task.config.task_type === 'manual')
-                          ? (_openBlock$4(), _createBlock$4(_component_VTooltip, {
+                          ? (_openBlock$5(), _createBlock$4(_component_VTooltip, {
                               key: 7,
                               text: "修复存量详情页、中文标题和标签位置"
                             }, {
                               activator: _withCtx$4(({ props: tooltipProps }) => [
-                                _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                                _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                                   icon: "mdi-database-refresh-outline",
                                   size: "small",
                                   variant: "text",
@@ -458,9 +458,9 @@ return (_ctx, _cache) => {
                               _: 2
                             }, 1024))
                           : _createCommentVNode$4("", true),
-                        _createVNode$4(_component_VTooltip, { text: "测试 RSS" }, {
+                        _createVNode$5(_component_VTooltip, { text: "测试 RSS" }, {
                           activator: _withCtx$4(({ props: tooltipProps }) => [
-                            _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                            _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                               icon: "mdi-flask-outline",
                               size: "small",
                               variant: "text",
@@ -473,9 +473,9 @@ return (_ctx, _cache) => {
                           ]),
                           _: 2
                         }, 1024),
-                        _createVNode$4(_component_VTooltip, { text: "删除任务" }, {
+                        _createVNode$5(_component_VTooltip, { text: "删除任务" }, {
                           activator: _withCtx$4(({ props: tooltipProps }) => [
-                            _createVNode$4(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
+                            _createVNode$5(_component_VBtn, _mergeProps$2({ ref_for: true }, tooltipProps, {
                               icon: "mdi-delete-outline",
                               size: "small",
                               variant: "text",
@@ -490,23 +490,23 @@ return (_ctx, _cache) => {
                     ]),
                     _: 2
                   }, 1024),
-                  _createVNode$4(_component_VExpansionPanelText, null, {
+                  _createVNode$5(_component_VExpansionPanelText, null, {
                     default: _withCtx$4(() => [
-                      _createElementVNode$4("div", {
+                      _createElementVNode$5("div", {
                         class: "task-editor-content",
                         onClick: _cache[5] || (_cache[5] = _withModifiers$1(() => {}, ["stop"])),
                         onMousedown: _cache[6] || (_cache[6] = _withModifiers$1(() => {}, ["stop"])),
                         onPointerdown: _cache[7] || (_cache[7] = _withModifiers$1(() => {}, ["stop"])),
                         onTouchstart: _cache[8] || (_cache[8] = _withModifiers$1(() => {}, ["stop"]))
                       }, [
-                        _createVNode$4(_component_VRow, { dense: "" }, {
+                        _createVNode$5(_component_VRow, { dense: "" }, {
                           default: _withCtx$4(() => [
-                            _createVNode$4(_component_VCol, {
+                            _createVNode$5(_component_VCol, {
                               cols: "12",
                               md: "4"
                             }, {
                               default: _withCtx$4(() => [
-                                _createVNode$4(_component_VTextField, {
+                                _createVNode$5(_component_VTextField, {
                                   modelValue: task.name,
                                   "onUpdate:modelValue": $event => ((task.name) = $event),
                                   label: "任务名称"
@@ -514,12 +514,12 @@ return (_ctx, _cache) => {
                               ]),
                               _: 2
                             }, 1024),
-                            _createVNode$4(_component_VCol, {
+                            _createVNode$5(_component_VCol, {
                               cols: "12",
                               md: "4"
                             }, {
                               default: _withCtx$4(() => [
-                                _createVNode$4(_component_VSelect, {
+                                _createVNode$5(_component_VSelect, {
                                   modelValue: task.config.task_type,
                                   "onUpdate:modelValue": [$event => ((task.config.task_type) = $event), $event => (keepTaskExpanded(task.id))],
                                   items: taskTypeOptions,
@@ -531,13 +531,13 @@ return (_ctx, _cache) => {
                               _: 2
                             }, 1024),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 0,
                                   cols: "12",
                                   md: "4"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.rss_url,
                                       "onUpdate:modelValue": $event => ((task.config.rss_url) = $event),
                                       label: "RSS URL"
@@ -546,12 +546,12 @@ return (_ctx, _cache) => {
                                   _: 2
                                 }, 1024))
                               : _createCommentVNode$4("", true),
-                            _createVNode$4(_component_VCol, {
+                            _createVNode$5(_component_VCol, {
                               cols: "12",
                               md: "4"
                             }, {
                               default: _withCtx$4(() => [
-                                _createVNode$4(_component_VSelect, {
+                                _createVNode$5(_component_VSelect, {
                                   modelValue: task.config.qb_downloader,
                                   "onUpdate:modelValue": $event => ((task.config.qb_downloader) = $event),
                                   items: downloaderOptions.value,
@@ -560,12 +560,12 @@ return (_ctx, _cache) => {
                               ]),
                               _: 2
                             }, 1024),
-                            _createVNode$4(_component_VCol, {
+                            _createVNode$5(_component_VCol, {
                               cols: "12",
                               md: "4"
                             }, {
                               default: _withCtx$4(() => [
-                                _createVNode$4(_component_VTextField, {
+                                _createVNode$5(_component_VTextField, {
                                   modelValue: task.config.qb_category,
                                   "onUpdate:modelValue": $event => ((task.config.qb_category) = $event),
                                   label: "QB分类"
@@ -574,13 +574,13 @@ return (_ctx, _cache) => {
                               _: 2
                             }, 1024),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 1,
                                   cols: "12",
                                   md: "4"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.save_path,
                                       "onUpdate:modelValue": $event => ((task.config.save_path) = $event),
                                       label: "保存路径"
@@ -590,13 +590,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 2,
                                   cols: "12",
                                   md: "6"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.rss_cron,
                                       "onUpdate:modelValue": $event => ((task.config.rss_cron) = $event),
                                       label: "RSS Cron / 固定间隔（分钟）",
@@ -607,13 +607,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 3,
                                   cols: "12",
                                   md: "6"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.start_cron,
                                       "onUpdate:modelValue": $event => ((task.config.start_cron) = $event),
                                       label: "开始任务 CRON"
@@ -623,13 +623,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 4,
                                   cols: "12",
                                   md: "6"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.name_contains,
                                       "onUpdate:modelValue": $event => ((task.config.name_contains) = $event),
                                       label: "限制条件 (名称包含)"
@@ -639,13 +639,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'manual')
-                              ? (_openBlock$4(), _createElementBlock$3(_Fragment$2, { key: 5 }, [
-                                  _createVNode$4(_component_VCol, {
+                              ? (_openBlock$5(), _createElementBlock$4(_Fragment$3, { key: 5 }, [
+                                  _createVNode$5(_component_VCol, {
                                     cols: "12",
                                     md: "6"
                                   }, {
                                     default: _withCtx$4(() => [
-                                      _createVNode$4(_component_VTextField, {
+                                      _createVNode$5(_component_VTextField, {
                                         modelValue: task.config.local_path,
                                         "onUpdate:modelValue": $event => ((task.config.local_path) = $event),
                                         label: "本地目录",
@@ -654,12 +654,12 @@ return (_ctx, _cache) => {
                                     ]),
                                     _: 2
                                   }, 1024),
-                                  _createVNode$4(_component_VCol, {
+                                  _createVNode$5(_component_VCol, {
                                     cols: "12",
                                     md: "3"
                                   }, {
                                     default: _withCtx$4(() => [
-                                      _createVNode$4(_component_VTextField, {
+                                      _createVNode$5(_component_VTextField, {
                                         modelValue: task.config.query_interval,
                                         "onUpdate:modelValue": $event => ((task.config.query_interval) = $event),
                                         modelModifiers: { number: true },
@@ -670,13 +670,13 @@ return (_ctx, _cache) => {
                                     ]),
                                     _: 2
                                   }, 1024),
-                                  _createVNode$4(_component_VCol, {
+                                  _createVNode$5(_component_VCol, {
                                     cols: "12",
                                     md: "3",
                                     class: "d-flex align-center"
                                   }, {
                                     default: _withCtx$4(() => [
-                                      _createVNode$4(_component_VSwitch, {
+                                      _createVNode$5(_component_VSwitch, {
                                         modelValue: task.config.process_local_files,
                                         "onUpdate:modelValue": $event => ((task.config.process_local_files) = $event),
                                         label: "处理本地文件",
@@ -684,7 +684,7 @@ return (_ctx, _cache) => {
                                         color: "primary",
                                         "hide-details": ""
                                       }, null, 8, ["modelValue", "onUpdate:modelValue"]),
-                                      _createVNode$4(_component_VSwitch, {
+                                      _createVNode$5(_component_VSwitch, {
                                         modelValue: task.config.force_reprocess_local,
                                         "onUpdate:modelValue": $event => ((task.config.force_reprocess_local) = $event),
                                         label: "强制重新处理本地目录",
@@ -697,17 +697,17 @@ return (_ctx, _cache) => {
                                     ]),
                                     _: 2
                                   }, 1024),
-                                  _createVNode$4(_component_VCol, { cols: "12" }, {
+                                  _createVNode$5(_component_VCol, { cols: "12" }, {
                                     default: _withCtx$4(() => [
                                       (task.config.local_initialized)
-                                        ? (_openBlock$4(), _createBlock$4(_component_VAlert, {
+                                        ? (_openBlock$5(), _createBlock$4(_component_VAlert, {
                                             key: 0,
                                             type: "success",
                                             variant: "tonal",
                                             density: "compact"
                                           }, {
                                             default: _withCtx$4(() => [
-                                              _createTextVNode$4(" 本地目录已完成首次处理（" + _toDisplayString$4(task.config.local_initialized_at || '已初始化') + "） ", 1)
+                                              _createTextVNode$4(" 本地目录已完成首次处理（" + _toDisplayString$5(task.config.local_initialized_at || '已初始化') + "） ", 1)
                                             ]),
                                             _: 2
                                           }, 1024))
@@ -718,13 +718,13 @@ return (_ctx, _cache) => {
                                 ], 64))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 6,
                                   cols: "12",
                                   md: "3"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.delete_after_minutes,
                                       "onUpdate:modelValue": $event => ((task.config.delete_after_minutes) = $event),
                                       modelModifiers: { number: true },
@@ -740,13 +740,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 7,
                                   cols: "12",
                                   md: "3"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.hr_cron,
                                       "onUpdate:modelValue": $event => ((task.config.hr_cron) = $event),
                                       label: "HR扫描 CRON",
@@ -760,13 +760,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 8,
                                   cols: "12",
                                   md: "3"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.upload_limit_kbps,
                                       "onUpdate:modelValue": $event => ((task.config.upload_limit_kbps) = $event),
                                       modelModifiers: { number: true },
@@ -778,12 +778,12 @@ return (_ctx, _cache) => {
                                   _: 2
                                 }, 1024))
                               : _createCommentVNode$4("", true),
-                            _createVNode$4(_component_VCol, {
+                            _createVNode$5(_component_VCol, {
                               cols: "12",
                               md: "6"
                             }, {
                               default: _withCtx$4(() => [
-                                _createVNode$4(_component_VTextarea, {
+                                _createVNode$5(_component_VTextarea, {
                                   modelValue: task.config.rename_rules,
                                   "onUpdate:modelValue": $event => ((task.config.rename_rules) = $event),
                                   label: task.config.task_type === 'manual' ? '重命名规则（可选）' : '重命名规则',
@@ -793,12 +793,12 @@ return (_ctx, _cache) => {
                               ]),
                               _: 2
                             }, 1024),
-                            _createVNode$4(_component_VCol, {
+                            _createVNode$5(_component_VCol, {
                               cols: "12",
                               md: "6"
                             }, {
                               default: _withCtx$4(() => [
-                                _createVNode$4(_component_VSelect, {
+                                _createVNode$5(_component_VSelect, {
                                   modelValue: task.config.site_id,
                                   "onUpdate:modelValue": $event => ((task.config.site_id) = $event),
                                   items: siteOptions.value,
@@ -808,13 +808,13 @@ return (_ctx, _cache) => {
                               _: 2
                             }, 1024),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 9,
                                   cols: "12",
                                   md: "6"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.cn_keywords,
                                       "onUpdate:modelValue": $event => ((task.config.cn_keywords) = $event),
                                       label: "国语关键词"
@@ -824,13 +824,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 10,
                                   cols: "12",
                                   md: "6"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.realtime_source_root,
                                       "onUpdate:modelValue": $event => ((task.config.realtime_source_root) = $event),
                                       label: "实时硬链接源根目录",
@@ -842,13 +842,13 @@ return (_ctx, _cache) => {
                                 }, 1024))
                               : _createCommentVNode$4("", true),
                             (task.config.task_type === 'rss')
-                              ? (_openBlock$4(), _createBlock$4(_component_VCol, {
+                              ? (_openBlock$5(), _createBlock$4(_component_VCol, {
                                   key: 11,
                                   cols: "12",
                                   md: "6"
                                 }, {
                                   default: _withCtx$4(() => [
-                                    _createVNode$4(_component_VTextField, {
+                                    _createVNode$5(_component_VTextField, {
                                       modelValue: task.config.realtime_link_root,
                                       "onUpdate:modelValue": $event => ((task.config.realtime_link_root) = $event),
                                       label: "实时硬链接目标根目录",
@@ -862,14 +862,14 @@ return (_ctx, _cache) => {
                           ]),
                           _: 2
                         }, 1024),
-                        _createVNode$4(_component_VDivider, { class: "mb-3" }),
-                        _createElementVNode$4("div", _hoisted_5$3, [
-                          (_openBlock$4(), _createElementBlock$3(_Fragment$2, null, _renderList$2(booleanOptions, (option) => {
-                            return (_openBlock$4(), _createElementBlock$3(_Fragment$2, {
+                        _createVNode$5(_component_VDivider, { class: "mb-3" }),
+                        _createElementVNode$5("div", _hoisted_5$3, [
+                          (_openBlock$5(), _createElementBlock$4(_Fragment$3, null, _renderList$3(booleanOptions, (option) => {
+                            return (_openBlock$5(), _createElementBlock$4(_Fragment$3, {
                               key: option.key
                             }, [
                               (task.config.task_type === 'rss' || !['pause_on_add','push_torrent_file','recognize_cn','recognize_fx','rename_enabled','download_enabled','delete_files','hr_enabled'].includes(option.key))
-                                ? (_openBlock$4(), _createBlock$4(_component_VSwitch, {
+                                ? (_openBlock$5(), _createBlock$4(_component_VSwitch, {
                                     key: 0,
                                     modelValue: task.config[option.key],
                                     "onUpdate:modelValue": $event => ((task.config[option.key]) = $event),
@@ -898,64 +898,151 @@ return (_ctx, _cache) => {
 }
 
 };
-const RssTaskEditor = /*#__PURE__*/_export_sfc(_sfc_main$4, [['__scopeId',"data-v-27e14bf3"]]);
+const RssTaskEditor = /*#__PURE__*/_export_sfc(_sfc_main$5, [['__scopeId',"data-v-27e14bf3"]]);
 
-const {resolveComponent:_resolveComponent$3,createVNode:_createVNode$3,createElementVNode:_createElementVNode$3,withCtx:_withCtx$3,openBlock:_openBlock$3,createBlock:_createBlock$3,createCommentVNode:_createCommentVNode$3,createElementBlock:_createElementBlock$2,mergeProps:_mergeProps$1,withModifiers:_withModifiers,toDisplayString:_toDisplayString$3,createTextVNode:_createTextVNode$3,normalizeProps:_normalizeProps,guardReactiveProps:_guardReactiveProps,normalizeClass:_normalizeClass$1} = await importShared('vue');
+const {resolveComponent:_resolveComponent$4,createVNode:_createVNode$4,createElementVNode:_createElementVNode$4,withCtx:_withCtx$3,openBlock:_openBlock$4,createBlock:_createBlock$3,createCommentVNode:_createCommentVNode$3,createElementBlock:_createElementBlock$3,mergeProps:_mergeProps$1,normalizeClass:_normalizeClass$1,normalizeProps:_normalizeProps,guardReactiveProps:_guardReactiveProps,withModifiers:_withModifiers,createTextVNode:_createTextVNode$3,Fragment:_Fragment$2,renderList:_renderList$2,toDisplayString:_toDisplayString$4} = await importShared('vue');
 
 
-const _hoisted_1$3 = { class: "poster-area" };
-const _hoisted_2$3 = { class: "poster-placeholder" };
+const _hoisted_1$4 = { class: "poster-area" };
+const _hoisted_2$4 = { class: "poster-placeholder" };
 const _hoisted_3$3 = {
   key: 1,
   class: "poster-placeholder"
 };
-const _hoisted_4$3 = { class: "title-slot" };
-const _hoisted_5$2 = { class: "tags-slot" };
-const _hoisted_6$2 = { class: "chip-row" };
-const _hoisted_7$2 = ["aria-label"];
-const _hoisted_8$1 = {
+const _hoisted_4$3 = ["disabled", "aria-label"];
+const _hoisted_5$2 = ["disabled", "aria-label"];
+const _hoisted_6$2 = ["aria-label", "aria-busy", "disabled"];
+const _hoisted_7$2 = ["aria-label", "aria-busy", "disabled", "onClick"];
+const _hoisted_8$1 = ["aria-label"];
+const _hoisted_9$1 = ["aria-label"];
+const _hoisted_10$1 = { class: "title-slot" };
+const _hoisted_11$1 = { class: "tags-slot" };
+const _hoisted_12$1 = { class: "chip-row" };
+const _hoisted_13$1 = ["aria-label"];
+const _hoisted_14$1 = {
   key: 1,
   class: "source-slot"
 };
-const _hoisted_9$1 = {
+const _hoisted_15$1 = {
   key: 2,
   class: "size-slot"
 };
-const _hoisted_10$1 = { class: "size-label" };
-const _hoisted_11$1 = {
+const _hoisted_16$1 = { class: "size-label" };
+const _hoisted_17$1 = {
   key: 3,
   class: "destination-block"
 };
-const _hoisted_12$1 = { class: "target-slot" };
-const _hoisted_13$1 = { class: "inventory-slot" };
+const _hoisted_18$1 = { class: "target-slot" };
+const _hoisted_19$1 = {
+  key: 0,
+  class: "inventory-slot"
+};
 
-const {computed: computed$3} = await importShared('vue');
+const {computed: computed$4} = await importShared('vue');
 
 
 
-const _sfc_main$3 = {
+const _sfc_main$4 = {
   __name: 'MediaPosterCard',
   props: {
   item: { type: Object, required: true },
   mode: { type: String, default: 'qb' },
   selected: Boolean,
   busy: Boolean,
+  analysisTask: { type: Object, default: null },
 },
-  emits: ['toggle', 'refresh', 'edit', 'delete', 'mark-unidentified'],
+  emits: ['toggle', 'refresh', 'edit', 'delete', 'mark-unidentified', 'analyze'],
   setup(__props, { emit: __emit }) {
 
 const props = __props;
 
 const emit = __emit;
 
-const details = computed$3(() => props.item.details || {});
-const inventory = computed$3(() => details.value.inventory || {});
-const media = computed$3(() => details.value.media || {});
-const override = computed$3(() => details.value.manual_override || {});
-const title = computed$3(() => props.item.media_title || props.item.title || props.item.source_name || props.item.name || '未识别');
-const sourceName = computed$3(() => props.item.source_name || props.item.name || '');
-const poster = computed$3(() => props.item.poster || media.value.poster_path || media.value.poster || '');
-const sourceUrl = computed$3(() => {
+const details = computed$4(() => props.item.details || {});
+const analysisId = computed$4(() => (props.mode === 'qb' ? props.item.media_id : props.item.id) || '');
+const analysisRunning = computed$4(() => ['running', 'queued'].includes(props.analysisTask?.state));
+const sha1Badge = computed$4(() => {
+  const stage = details.value.sha1_status || {};
+  const message = { ready: '计算完成', failed: '计算失败' }[stage.state] || '尚未计算完成';
+  const count = stage.total ? `（${stage.completed || 0}/${stage.total} 个文件）` : '';
+  const running = analysisRunning.value
+    && props.analysisTask?.result?.media_id === analysisId.value
+    && props.analysisTask?.result?.kind === 'sha1';
+  const disabled = !analysisId.value || props.busy || analysisRunning.value || props.item.state === 'importing';
+  const tooltip = `SHA1：${message}${count}${stage.failed ? `；失败 ${stage.failed}` : ''}${stage.skipped
+    ? `；库存已存在，跳过 ${stage.skipped}` : ''}${stage.error ? `；${stage.error}` : ''}`;
+  return {
+    running, disabled,
+    color: { ready: 'success', failed: 'error' }[stage.state] || 'neutral',
+    tooltip: running
+      ? `SHA1：正在逐文件计算（${props.analysisTask?.processed || 0}/${props.analysisTask?.total || stage.total || 0}）`
+      : `${tooltip}${disabled ? '' : '；点击计算，已有结果直接复用'}`,
+  }
+});
+const analysisBadges = computed$4(() => {
+  const analysis = details.value.media_analysis || {};
+  return [['metadata', 'M', '媒体信息'], ['intro', 'I', '片头']].map(([key, letter, name]) => {
+    const stage = analysis[key] || {};
+    const state = key === 'intro' && mediaType.value === 'movie' ? 'not_applicable' : stage.state;
+    const message = {
+      ready: '提取成功',
+      failed: '提取失败',
+      not_applicable: '电影无需提取片头',
+      disabled: '未启用片头检测',
+      no_intro: '检测完成，存在未匹配到片头的文件',
+      pending: key === 'intro' ? '等待分析或尚未匹配到片头' : '等待提取或尚未全部完成',
+    }[state] || '尚未提取';
+    const count = stage.total && !['not_applicable', 'disabled'].includes(state)
+      ? `（${stage.completed || 0}/${stage.total} 个文件）` : '';
+    const progress = key === 'intro' && count
+      ? `已检测 ${stage.completed || 0}/${stage.total} · 匹配 ${stage.matched || 0} · 未匹配 ${stage.unmatched || 0}`
+      : '';
+    const tooltip = `${name}：${progress
+      ? `${progress}${['ready', 'no_intro'].includes(state) ? '' : `；${message}`}`
+      : `${message}${count}`}${stage.error ? `；${stage.error}` : ''}`;
+    const running = analysisRunning.value
+      && props.analysisTask?.result?.media_id === analysisId.value
+      && props.analysisTask?.result?.kind === key;
+    const disabled = !analysisId.value || props.busy || analysisRunning.value
+      || props.item.state === 'importing' || analysis.enabled === false
+      || (key === 'intro' && ['not_applicable', 'disabled'].includes(state));
+    return {
+      key, letter, tooltip, running, disabled,
+      actionTooltip: running ? `${name}：正在逐文件提取` : `${tooltip}${disabled ? '' : '；点击重新提取'}`,
+      color: state === 'ready' ? 'success' : state === 'failed' ? 'error' : 'neutral',
+    }
+  })
+});
+const yearBadge = computed$4(() => {
+  const check = props.item.year_check || {};
+  const source = (check.source_years || []).join('、') || '未识别';
+  const target = check.expected_year || '未识别';
+  const season = check.season === null || check.season === undefined ? '' : `第 ${check.season} 季`;
+  const result = { match: '一致', mismatch: '不一致', unknown: '无法核对' }[check.state] || '无法核对';
+  return {
+    color: { match: 'success', mismatch: 'error' }[check.state] || 'neutral',
+    tooltip: `年份${result}：文件 ${source} / ${season ? `${season} ` : ''}识别 ${target}${check.total > 1
+      ? `；一致 ${check.matched || 0} · 不一致 ${check.mismatched || 0} · 未知 ${check.unknown || 0}` : ''}`,
+  }
+});
+const showEpisodeBadge = computed$4(() => ['tv', 'series', '电视剧', '剧集'].includes(mediaType.value));
+const episodeBadge = computed$4(() => {
+  const check = props.item.episode_check || {};
+  const local = check.local_count ?? '未知';
+  const target = check.tmdb_count ?? '未知';
+  const result = { match: '一致', mismatch: '不一致' }[check.state] || '无法核对';
+  return {
+    color: { match: 'success', mismatch: 'error' }[check.state] || 'neutral',
+    tooltip: `集数${result}：本地 ${local} 集 / TMDB ${target} 集`,
+  }
+});
+const inventory = computed$4(() => details.value.inventory || {});
+const media = computed$4(() => details.value.media || {});
+const override = computed$4(() => details.value.manual_override || {});
+const title = computed$4(() => props.item.media_title || props.item.title || props.item.source_name || props.item.name || '未识别');
+const sourceName = computed$4(() => props.item.source_name || props.item.name || '');
+const poster = computed$4(() => props.item.poster || media.value.poster_path || media.value.poster || '');
+const sourceUrl = computed$4(() => {
   const value = props.item.comment_url
     || props.item.source_url_masked
     || details.value.rss_source?.detail_url_masked
@@ -964,65 +1051,70 @@ const sourceUrl = computed$3(() => {
     || '';
   return usableSourceUrl(value)
 });
-const mediaType = computed$3(() => props.item.media_type || override.value.media_type || '');
-const tmdbUrl = computed$3(() => {
+const mediaType = computed$4(() => props.item.media_type || override.value.media_type || '');
+const tmdbUrl = computed$4(() => {
   const tmdbId = Number(props.item.tmdb_id || override.value.tmdb_id || 0);
   if (!tmdbId) return ''
   return `https://www.themoviedb.org/${mediaType.value === 'movie' ? 'movie' : 'tv'}/${tmdbId}`
 });
-const totalFiles = computed$3(() => Number(inventory.value.total_files ?? inventory.value.total ?? 0));
-const existsCount = computed$3(() => Number(inventory.value.exists_count ?? inventory.value.exists ?? 0));
-const customization = computed$3(() => {
+const totalFiles = computed$4(() => Number(inventory.value.total_files ?? inventory.value.total ?? 0));
+const existsCount = computed$4(() => Number(inventory.value.exists_count ?? inventory.value.exists ?? 0));
+const customization = computed$4(() => {
+  if (props.item.card_summary) return props.item.card_summary.customizations.join('@')
   const expected = details.value.inventory_plan?.expected_files || [];
   return [...new Set(expected.map(file => file.recognition?.customization).filter(Boolean))].join('@')
 });
-const customizationLabel = computed$3(() => customization.value.replaceAll('@', '@\u200b'));
-const resourceTokens = computed$3(() => {
+const customizationLabel = computed$4(() => customization.value.replaceAll('@', '@\u200b'));
+const resourceTokens = computed$4(() => {
+  if (props.item.card_summary) return props.item.card_summary.resource_tokens
   const expected = details.value.inventory_plan?.expected_files || [];
   return [...new Set(expected.flatMap(file => file.recognition?.resource_tokens || []).filter(Boolean))]
 });
-const resolution = computed$3(() => resourceTokens.value.find(value => /^\d{3,4}p$/i.test(value)) || '');
-const mediaCategory = computed$3(() => props.item.media_category || details.value.path_plan?.category || props.item.category || '');
-const plannedName = computed$3(() => details.value.inventory_plan?.expected_directory || props.item.target_name || '');
-const sizeText = computed$3(() => formatSize(Number(props.item.size || details.value.torrent?.size || 0)));
-const isImported = computed$3(() => props.mode === 'imported');
-const inventoryCompared = computed$3(() => isImported.value && Boolean(inventory.value.refreshed_at));
-const inventoryComplete = computed$3(() => {
+const resolution = computed$4(() => resourceTokens.value.find(value => /^\d{3,4}p$/i.test(value)) || '');
+const mediaCategory = computed$4(() => props.item.media_category || props.item.card_summary?.media_category || details.value.path_plan?.category || props.item.category || '');
+const plannedName = computed$4(() => props.item.card_summary?.expected_directory || details.value.inventory_plan?.expected_directory || props.item.target_name || '');
+const sizeText = computed$4(() => formatSize(Number(props.item.size || details.value.torrent?.size || 0)));
+const isImported = computed$4(() => props.mode === 'imported');
+const inventoryCompared = computed$4(() => isImported.value
+  && inventory.value.refresh_mode === 'saved_file_mappings'
+  && Boolean(inventory.value.refreshed_at));
+const showInventory = computed$4(() => !isImported.value || inventoryCompared.value);
+const inventoryComplete = computed$4(() => {
   if (!inventoryCompared.value || totalFiles.value <= 0) return false
   const folderStatus = inventory.value.folder_status || inventory.value.folder?.status || '';
   const folderExists = folderStatus === 'exists'
     || ['exists', 'partial'].includes(props.item.inventory_state);
   return folderExists && existsCount.value === totalFiles.value
 });
-const inventoryIncomplete = computed$3(() => {
+const inventoryIncomplete = computed$4(() => {
   if (!inventoryCompared.value || totalFiles.value <= 0) return false
   const folderStatus = inventory.value.folder_status || inventory.value.folder?.status || '';
   const folderExists = folderStatus === 'exists'
     || ['exists', 'partial'].includes(props.item.inventory_state);
   return !folderExists || existsCount.value < totalFiles.value
 });
-const showDelete = computed$3(() => props.mode === 'pending');
-const showEdit = computed$3(() => !isImported.value);
-const showMarkUnidentified = computed$3(() => props.mode === 'qb'
+const showDelete = computed$4(() => props.mode === 'pending');
+const showEdit = computed$4(() => !isImported.value);
+const showMarkUnidentified = computed$4(() => props.mode === 'qb'
   ? ['identified', 'error'].includes(props.item.recognition_state)
   : ['identified', 'existing', 'rolled_back'].includes(props.item.state));
-const isRolledBack = computed$3(() => props.item.state !== 'unidentified'
+const isRolledBack = computed$4(() => props.item.state !== 'unidentified'
   && (Boolean(props.item.rolled_back) || props.item.state === 'rolled_back'));
-const failureMessage = computed$3(() => {
+const failureMessage = computed$4(() => {
   const message = String(props.item.failure_message || props.item.recognition_error || '入库失败');
   if (/云端同路径文件(?:大小|\s*SHA1)\s*不一致|云端目标已存在|云盘中已存在/.test(message)) {
     return '云盘中已存在'
   }
   return message
 });
-const hasFailureMarker = computed$3(() => !isRolledBack.value && Boolean(
+const hasFailureMarker = computed$4(() => !isRolledBack.value && Boolean(
   props.item.failure_message || props.item.recognition_error,
 ));
-const siteLabels = computed$3(() => details.value.site_labels || details.value.manual_labels || {});
-const siteLabelFailure = computed$3(() => siteLabels.value.status === 'failed'
+const siteLabels = computed$4(() => details.value.site_labels || details.value.manual_labels || {});
+const siteLabelFailure = computed$4(() => siteLabels.value.status === 'failed'
   ? String(siteLabels.value.reason || '站点标签获取失败，国配或特效标签可能缺失')
   : '');
-const status = computed$3(() => {
+const status = computed$4(() => {
   if (props.mode === 'qb') {
     if (props.item.recognition_state === 'unidentified') return { text: '未识别', color: 'error' }
     if (props.item.inventory_state === 'exists') return { text: '已存在', color: 'success' }
@@ -1041,7 +1133,7 @@ const status = computed$3(() => {
     pending_import: { text: '待入库', color: 'purple' },
   }[state] || { text: '待入库', color: 'info' }
 });
-const inventoryText = computed$3(() => {
+const inventoryText = computed$4(() => {
   const folderStatus = inventory.value.folder_status || inventory.value.folder?.status || '';
   if (folderStatus === 'ambiguous' || props.item.inventory_state === 'ambiguous') return '目录冲突'
   if (folderStatus === 'exists' || ['exists', 'partial'].includes(props.item.inventory_state)) {
@@ -1049,7 +1141,7 @@ const inventoryText = computed$3(() => {
   }
   return `目录未建立${totalFiles.value ? `（0/${totalFiles.value}）` : ''}`
 });
-const inventoryClass = computed$3(() => {
+const inventoryClass = computed$4(() => {
   if (inventoryText.value === '目录冲突') return 'inventory-warning'
   if (inventoryIncomplete.value) return 'inventory-missing'
   if (inventoryComplete.value) return 'inventory-complete'
@@ -1089,31 +1181,32 @@ function usableSourceUrl(value) {
 }
 
 return (_ctx, _cache) => {
-  const _component_VIcon = _resolveComponent$3("VIcon");
-  const _component_VImg = _resolveComponent$3("VImg");
-  const _component_VTooltip = _resolveComponent$3("VTooltip");
-  const _component_VBtn = _resolveComponent$3("VBtn");
-  const _component_VChip = _resolveComponent$3("VChip");
-  const _component_VCardText = _resolveComponent$3("VCardText");
-  const _component_VCard = _resolveComponent$3("VCard");
+  const _component_VIcon = _resolveComponent$4("VIcon");
+  const _component_VImg = _resolveComponent$4("VImg");
+  const _component_VTooltip = _resolveComponent$4("VTooltip");
+  const _component_VBtn = _resolveComponent$4("VBtn");
+  const _component_VProgressCircular = _resolveComponent$4("VProgressCircular");
+  const _component_VChip = _resolveComponent$4("VChip");
+  const _component_VCardText = _resolveComponent$4("VCardText");
+  const _component_VCard = _resolveComponent$4("VCard");
 
-  return (_openBlock$3(), _createBlock$3(_component_VCard, {
+  return (_openBlock$4(), _createBlock$3(_component_VCard, {
     class: _normalizeClass$1(["media-poster-card", { selected: __props.selected, 'inventory-incomplete': inventoryIncomplete.value }]),
     elevation: "0",
-    onClick: _cache[8] || (_cache[8] = $event => (emit('toggle', __props.item)))
+    onClick: _cache[11] || (_cache[11] = $event => (emit('toggle', __props.item)))
   }, {
     default: _withCtx$3(() => [
-      _createElementVNode$3("div", _hoisted_1$3, [
+      _createElementVNode$4("div", _hoisted_1$4, [
         (poster.value)
-          ? (_openBlock$3(), _createBlock$3(_component_VImg, {
+          ? (_openBlock$4(), _createBlock$3(_component_VImg, {
               key: 0,
               src: poster.value,
               cover: "",
               class: "poster-image"
             }, {
               error: _withCtx$3(() => [
-                _createElementVNode$3("div", _hoisted_2$3, [
-                  _createVNode$3(_component_VIcon, {
+                _createElementVNode$4("div", _hoisted_2$4, [
+                  _createVNode$4(_component_VIcon, {
                     icon: "mdi-broken-image",
                     size: "42"
                   })
@@ -1121,80 +1214,82 @@ return (_ctx, _cache) => {
               ]),
               _: 1
             }, 8, ["src"]))
-          : (_openBlock$3(), _createElementBlock$2("div", _hoisted_3$3, [
-              _createVNode$3(_component_VIcon, {
+          : (_openBlock$4(), _createElementBlock$3("div", _hoisted_3$3, [
+              _createVNode$4(_component_VIcon, {
                 icon: __props.item.recognition_state === 'unidentified' ? 'mdi-broken-image' : 'mdi-movie-open-outline',
                 size: "42"
               }, null, 8, ["icon"])
             ])),
-        _createElementVNode$3("div", {
+        _createElementVNode$4("div", {
           class: "poster-left-actions",
           onClick: _cache[2] || (_cache[2] = _withModifiers(() => {}, ["stop"]))
         }, [
           (isRolledBack.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                 key: 0,
                 text: "已回退"
               }, {
                 activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createElementVNode$3("span", _mergeProps$1(tooltipProps, { class: "corner-badge rollback" }), "R", 16)
+                  _createElementVNode$4("span", _mergeProps$1(tooltipProps, { class: "corner-badge rollback" }), "R", 16)
                 ]),
                 _: 1
               }))
             : _createCommentVNode$3("", true),
           (hasFailureMarker.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                 key: 1,
                 text: failureMessage.value
               }, {
                 activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createElementVNode$3("span", _mergeProps$1(tooltipProps, { class: "corner-badge failure" }), "!", 16)
+                  _createElementVNode$4("span", _mergeProps$1(tooltipProps, { class: "corner-badge failure" }), "!", 16)
                 ]),
                 _: 1
               }, 8, ["text"]))
             : _createCommentVNode$3("", true),
-          (sourceUrl.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
-                key: 2,
-                text: "打开来源页面"
-              }, {
-                activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createElementVNode$3("button", _mergeProps$1(tooltipProps, {
-                    type: "button",
-                    class: "corner-badge source",
-                    onClick: _cache[0] || (_cache[0] = $event => (openLink(sourceUrl.value)))
-                  }), "P", 16)
-                ]),
-                _: 1
-              }))
-            : _createCommentVNode$3("", true),
-          (tmdbUrl.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
-                key: 3,
-                text: "打开 TMDB"
-              }, {
-                activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createElementVNode$3("button", _mergeProps$1(tooltipProps, {
-                    type: "button",
-                    class: "corner-badge tmdb",
-                    onClick: _cache[1] || (_cache[1] = $event => (openLink(tmdbUrl.value)))
-                  }), "T", 16)
-                ]),
-                _: 1
-              }))
-            : _createCommentVNode$3("", true)
+          _createVNode$4(_component_VTooltip, {
+            text: sourceUrl.value ? '打开来源页面' : '未获取到来源链接'
+          }, {
+            activator: _withCtx$3(({ props: tooltipProps }) => [
+              _createElementVNode$4("span", _normalizeProps(_guardReactiveProps(tooltipProps)), [
+                _createElementVNode$4("button", {
+                  type: "button",
+                  class: _normalizeClass$1(["corner-badge source", { 'link-unavailable': !sourceUrl.value }]),
+                  disabled: !sourceUrl.value,
+                  "aria-label": sourceUrl.value ? '打开来源页面' : '未获取到来源链接',
+                  onClick: _cache[0] || (_cache[0] = $event => (openLink(sourceUrl.value)))
+                }, "P", 10, _hoisted_4$3)
+              ], 16)
+            ]),
+            _: 1
+          }, 8, ["text"]),
+          _createVNode$4(_component_VTooltip, {
+            text: tmdbUrl.value ? '打开 TMDB' : '未获取到 TMDB 链接'
+          }, {
+            activator: _withCtx$3(({ props: tooltipProps }) => [
+              _createElementVNode$4("span", _normalizeProps(_guardReactiveProps(tooltipProps)), [
+                _createElementVNode$4("button", {
+                  type: "button",
+                  class: _normalizeClass$1(["corner-badge tmdb", { 'link-unavailable': !tmdbUrl.value }]),
+                  disabled: !tmdbUrl.value,
+                  "aria-label": tmdbUrl.value ? '打开 TMDB' : '未获取到 TMDB 链接',
+                  onClick: _cache[1] || (_cache[1] = $event => (openLink(tmdbUrl.value)))
+                }, "T", 10, _hoisted_5$2)
+              ], 16)
+            ]),
+            _: 1
+          }, 8, ["text"])
         ]),
-        _createElementVNode$3("div", {
+        _createElementVNode$4("div", {
           class: "poster-right-actions",
           onClick: _cache[7] || (_cache[7] = _withModifiers(() => {}, ["stop"]))
         }, [
           (showDelete.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                 key: 0,
                 text: "删除插件记录"
               }, {
                 activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createVNode$3(_component_VBtn, _mergeProps$1(tooltipProps, {
+                  _createVNode$4(_component_VBtn, _mergeProps$1(tooltipProps, {
                     icon: "mdi-close",
                     size: "x-small",
                     class: "poster-action",
@@ -1205,9 +1300,9 @@ return (_ctx, _cache) => {
                 _: 1
               }))
             : _createCommentVNode$3("", true),
-          _createVNode$3(_component_VTooltip, { text: "刷新" }, {
+          _createVNode$4(_component_VTooltip, { text: "刷新" }, {
             activator: _withCtx$3(({ props: tooltipProps }) => [
-              _createVNode$3(_component_VBtn, _mergeProps$1(tooltipProps, {
+              _createVNode$4(_component_VBtn, _mergeProps$1(tooltipProps, {
                 icon: "mdi-refresh",
                 size: "x-small",
                 class: "poster-action",
@@ -1218,12 +1313,12 @@ return (_ctx, _cache) => {
             _: 1
           }),
           (showEdit.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                 key: 1,
                 text: "人工识别"
               }, {
                 activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createVNode$3(_component_VBtn, _mergeProps$1(tooltipProps, {
+                  _createVNode$4(_component_VBtn, _mergeProps$1(tooltipProps, {
                     icon: "mdi-pencil",
                     size: "x-small",
                     class: "poster-action",
@@ -1235,12 +1330,12 @@ return (_ctx, _cache) => {
               }))
             : _createCommentVNode$3("", true),
           (showMarkUnidentified.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                 key: 2,
                 text: "移入未识别"
               }, {
                 activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createVNode$3(_component_VBtn, _mergeProps$1(tooltipProps, {
+                  _createVNode$4(_component_VBtn, _mergeProps$1(tooltipProps, {
                     icon: "mdi-help-circle-outline",
                     size: "x-small",
                     class: "poster-action",
@@ -1253,94 +1348,195 @@ return (_ctx, _cache) => {
               }))
             : _createCommentVNode$3("", true)
         ]),
+        _createElementVNode$4("div", {
+          class: "poster-analysis-badges",
+          onClick: _cache[9] || (_cache[9] = _withModifiers(() => {}, ["stop"]))
+        }, [
+          _createVNode$4(_component_VTooltip, {
+            text: sha1Badge.value.tooltip,
+            location: "top"
+          }, {
+            activator: _withCtx$3(({ props: tooltipProps }) => [
+              _createElementVNode$4("span", _normalizeProps(_guardReactiveProps(tooltipProps)), [
+                _createElementVNode$4("button", {
+                  type: "button",
+                  "aria-label": sha1Badge.value.tooltip,
+                  "aria-busy": sha1Badge.value.running,
+                  disabled: sha1Badge.value.disabled,
+                  class: _normalizeClass$1(['corner-badge', 'analysis-badge', `analysis-${sha1Badge.value.color}`]),
+                  onClick: _cache[8] || (_cache[8] = $event => (emit('analyze', __props.item, 'sha1')))
+                }, [
+                  (sha1Badge.value.running)
+                    ? (_openBlock$4(), _createBlock$3(_component_VProgressCircular, {
+                        key: 0,
+                        indeterminate: "",
+                        size: 16,
+                        width: 2
+                      }))
+                    : (_openBlock$4(), _createElementBlock$3(_Fragment$2, { key: 1 }, [
+                        _createTextVNode$3("S")
+                      ], 64))
+                ], 10, _hoisted_6$2)
+              ], 16)
+            ]),
+            _: 1
+          }, 8, ["text"]),
+          (_openBlock$4(true), _createElementBlock$3(_Fragment$2, null, _renderList$2(analysisBadges.value, (badge) => {
+            return (_openBlock$4(), _createBlock$3(_component_VTooltip, {
+              key: badge.letter,
+              text: badge.actionTooltip,
+              location: "top"
+            }, {
+              activator: _withCtx$3(({ props: tooltipProps }) => [
+                _createElementVNode$4("span", _mergeProps$1({ ref_for: true }, tooltipProps), [
+                  _createElementVNode$4("button", {
+                    type: "button",
+                    "aria-label": badge.actionTooltip,
+                    "aria-busy": badge.running,
+                    disabled: badge.disabled,
+                    class: _normalizeClass$1(['corner-badge', 'analysis-badge', `analysis-${badge.color}`]),
+                    onClick: $event => (emit('analyze', __props.item, badge.key))
+                  }, [
+                    (badge.running)
+                      ? (_openBlock$4(), _createBlock$3(_component_VProgressCircular, {
+                          key: 0,
+                          indeterminate: "",
+                          size: 16,
+                          width: 2
+                        }))
+                      : (_openBlock$4(), _createElementBlock$3(_Fragment$2, { key: 1 }, [
+                          _createTextVNode$3(_toDisplayString$4(badge.letter), 1)
+                        ], 64))
+                  ], 10, _hoisted_7$2)
+                ], 16)
+              ]),
+              _: 2
+            }, 1032, ["text"]))
+          }), 128))
+        ]),
+        _createElementVNode$4("div", {
+          class: "poster-reference-badges",
+          onClick: _cache[10] || (_cache[10] = _withModifiers(() => {}, ["stop"]))
+        }, [
+          (showEpisodeBadge.value)
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
+                key: 0,
+                text: episodeBadge.value.tooltip,
+                location: "top"
+              }, {
+                activator: _withCtx$3(({ props: tooltipProps }) => [
+                  _createElementVNode$4("span", _mergeProps$1(tooltipProps, {
+                    role: "img",
+                    tabindex: "0",
+                    "aria-label": episodeBadge.value.tooltip,
+                    class: ['corner-badge', 'poster-episode-badge', `analysis-${episodeBadge.value.color}`]
+                  }), "E", 16, _hoisted_8$1)
+                ]),
+                _: 1
+              }, 8, ["text"]))
+            : _createCommentVNode$3("", true),
+          _createVNode$4(_component_VTooltip, {
+            text: yearBadge.value.tooltip,
+            location: "top"
+          }, {
+            activator: _withCtx$3(({ props: tooltipProps }) => [
+              _createElementVNode$4("span", _mergeProps$1(tooltipProps, {
+                tabindex: "0",
+                "aria-label": yearBadge.value.tooltip,
+                class: ['corner-badge', 'poster-year-badge', `analysis-${yearBadge.value.color}`]
+              }), "Y", 16, _hoisted_9$1)
+            ]),
+            _: 1
+          }, 8, ["text"])
+        ]),
         (Number(details.value.version_count || 0) > 1)
-          ? (_openBlock$3(), _createBlock$3(_component_VChip, {
+          ? (_openBlock$4(), _createBlock$3(_component_VChip, {
               key: 2,
-              class: "version-chip",
+              class: _normalizeClass$1(["version-chip", { 'above-episode-badge': showEpisodeBadge.value }]),
               size: "x-small",
               color: "info"
             }, {
               default: _withCtx$3(() => [
-                _createTextVNode$3(_toDisplayString$3(details.value.version_count) + "in1 ", 1)
+                _createTextVNode$3(_toDisplayString$4(details.value.version_count) + "in1 ", 1)
               ]),
               _: 1
-            }))
+            }, 8, ["class"]))
           : _createCommentVNode$3("", true)
       ]),
-      _createVNode$3(_component_VCardText, { class: "card-body" }, {
+      _createVNode$4(_component_VCardText, { class: "card-body" }, {
         default: _withCtx$3(() => [
-          _createElementVNode$3("div", _hoisted_4$3, [
-            _createVNode$3(_component_VTooltip, { text: title.value }, {
+          _createElementVNode$4("div", _hoisted_10$1, [
+            _createVNode$4(_component_VTooltip, { text: title.value }, {
               activator: _withCtx$3(({ props: tooltipProps }) => [
-                _createElementVNode$3("h3", _normalizeProps(_guardReactiveProps(tooltipProps)), _toDisplayString$3(title.value), 17)
+                _createElementVNode$4("h3", _normalizeProps(_guardReactiveProps(tooltipProps)), _toDisplayString$4(title.value), 17)
               ]),
               _: 1
             }, 8, ["text"])
           ]),
-          _createElementVNode$3("div", _hoisted_5$2, [
-            _createElementVNode$3("div", _hoisted_6$2, [
-              _createVNode$3(_component_VChip, {
+          _createElementVNode$4("div", _hoisted_11$1, [
+            _createElementVNode$4("div", _hoisted_12$1, [
+              _createVNode$4(_component_VChip, {
                 size: "x-small",
                 variant: "flat",
                 class: _normalizeClass$1(['info-chip', 'status-chip', `tag-${status.value.color}`])
               }, {
                 default: _withCtx$3(() => [
-                  _createTextVNode$3(_toDisplayString$3(status.value.text), 1)
+                  _createTextVNode$3(_toDisplayString$4(status.value.text), 1)
                 ]),
                 _: 1
               }, 8, ["class"]),
               (mediaType.value !== 'movie' && __props.item.season !== null && __props.item.season !== undefined)
-                ? (_openBlock$3(), _createBlock$3(_component_VChip, {
+                ? (_openBlock$4(), _createBlock$3(_component_VChip, {
                     key: 0,
                     size: "x-small",
                     variant: "flat",
                     class: "info-chip season-chip"
                   }, {
                     default: _withCtx$3(() => [
-                      _createTextVNode$3(_toDisplayString$3(Number(__props.item.season) === 0 ? '特别篇(S00)' : `第${Number(__props.item.season)}季`), 1)
+                      _createTextVNode$3(_toDisplayString$4(Number(__props.item.season) === 0 ? '特别篇(S00)' : `第${Number(__props.item.season)}季`), 1)
                     ]),
                     _: 1
                   }))
                 : _createCommentVNode$3("", true),
               (resolution.value)
-                ? (_openBlock$3(), _createBlock$3(_component_VChip, {
+                ? (_openBlock$4(), _createBlock$3(_component_VChip, {
                     key: 1,
                     size: "x-small",
                     variant: "flat",
                     class: "info-chip resolution-chip"
                   }, {
                     default: _withCtx$3(() => [
-                      _createTextVNode$3(_toDisplayString$3(resolution.value), 1)
+                      _createTextVNode$3(_toDisplayString$4(resolution.value), 1)
                     ]),
                     _: 1
                   }))
                 : _createCommentVNode$3("", true),
               (mediaCategory.value)
-                ? (_openBlock$3(), _createBlock$3(_component_VChip, {
+                ? (_openBlock$4(), _createBlock$3(_component_VChip, {
                     key: 2,
                     size: "x-small",
                     variant: "flat",
                     class: "info-chip category-chip"
                   }, {
                     default: _withCtx$3(() => [
-                      _createTextVNode$3(_toDisplayString$3(mediaCategory.value), 1)
+                      _createTextVNode$3(_toDisplayString$4(mediaCategory.value), 1)
                     ]),
                     _: 1
                   }))
                 : _createCommentVNode$3("", true),
               (customization.value)
-                ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+                ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                     key: 3,
                     text: customization.value
                   }, {
                     activator: _withCtx$3(({ props: tooltipProps }) => [
-                      _createVNode$3(_component_VChip, _mergeProps$1(tooltipProps, {
+                      _createVNode$4(_component_VChip, _mergeProps$1(tooltipProps, {
                         size: "x-small",
                         variant: "flat",
                         class: ['info-chip', 'customization-chip', { 'customization-chip-long': customization.value.length > 12 }]
                       }), {
                         default: _withCtx$3(() => [
-                          _createTextVNode$3(_toDisplayString$3(customizationLabel.value), 1)
+                          _createTextVNode$3(_toDisplayString$4(customizationLabel.value), 1)
                         ]),
                         _: 1
                       }, 16, ["class"])
@@ -1349,13 +1545,13 @@ return (_ctx, _cache) => {
                   }, 8, ["text"]))
                 : _createCommentVNode$3("", true),
               (inventoryIncomplete.value)
-                ? (_openBlock$3(), _createBlock$3(_component_VChip, {
+                ? (_openBlock$4(), _createBlock$3(_component_VChip, {
                     key: 4,
                     size: "x-small",
                     variant: "flat",
                     class: "info-chip inventory-incomplete-chip"
                   }, {
-                    default: _withCtx$3(() => [...(_cache[9] || (_cache[9] = [
+                    default: _withCtx$3(() => [...(_cache[12] || (_cache[12] = [
                       _createTextVNode$3(" 库存不完整 ", -1)
                     ]))]),
                     _: 1
@@ -1364,62 +1560,64 @@ return (_ctx, _cache) => {
             ])
           ]),
           (siteLabelFailure.value)
-            ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+            ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                 key: 0,
                 text: siteLabelFailure.value
               }, {
                 activator: _withCtx$3(({ props: tooltipProps }) => [
-                  _createElementVNode$3("div", _mergeProps$1(tooltipProps, {
+                  _createElementVNode$4("div", _mergeProps$1(tooltipProps, {
                     class: "site-label-warning",
                     role: "status",
                     tabindex: "0",
                     "aria-label": `标签获取失败：${siteLabelFailure.value}`
                   }), [
-                    _createVNode$3(_component_VIcon, {
+                    _createVNode$4(_component_VIcon, {
                       icon: "mdi-alert-outline",
                       size: "15"
                     }),
-                    _cache[10] || (_cache[10] = _createElementVNode$3("span", null, "标签获取失败", -1))
-                  ], 16, _hoisted_7$2)
+                    _cache[13] || (_cache[13] = _createElementVNode$4("span", null, "标签获取失败", -1))
+                  ], 16, _hoisted_13$1)
                 ]),
                 _: 1
               }, 8, ["text"]))
             : _createCommentVNode$3("", true),
           (sourceName.value)
-            ? (_openBlock$3(), _createElementBlock$2("div", _hoisted_8$1, [
-                _createVNode$3(_component_VTooltip, { text: sourceName.value }, {
+            ? (_openBlock$4(), _createElementBlock$3("div", _hoisted_14$1, [
+                _createVNode$4(_component_VTooltip, { text: sourceName.value }, {
                   activator: _withCtx$3(({ props: tooltipProps }) => [
-                    _createElementVNode$3("p", _mergeProps$1(tooltipProps, { class: "source-name" }), "源: " + _toDisplayString$3(sourceName.value), 17)
+                    _createElementVNode$4("p", _mergeProps$1(tooltipProps, { class: "source-name" }), "源: " + _toDisplayString$4(sourceName.value), 17)
                   ]),
                   _: 1
                 }, 8, ["text"])
               ]))
             : _createCommentVNode$3("", true),
           (sizeText.value)
-            ? (_openBlock$3(), _createElementBlock$2("div", _hoisted_9$1, [
-                _createElementVNode$3("span", _hoisted_10$1, "大小: " + _toDisplayString$3(sizeText.value), 1)
+            ? (_openBlock$4(), _createElementBlock$3("div", _hoisted_15$1, [
+                _createElementVNode$4("span", _hoisted_16$1, "大小: " + _toDisplayString$4(sizeText.value), 1)
               ]))
             : _createCommentVNode$3("", true),
           (plannedName.value)
-            ? (_openBlock$3(), _createElementBlock$2("div", _hoisted_11$1, [
-                _createElementVNode$3("div", _hoisted_12$1, [
+            ? (_openBlock$4(), _createElementBlock$3("div", _hoisted_17$1, [
+                _createElementVNode$4("div", _hoisted_18$1, [
                   (__props.item.recognition_state !== 'unidentified')
-                    ? (_openBlock$3(), _createBlock$3(_component_VTooltip, {
+                    ? (_openBlock$4(), _createBlock$3(_component_VTooltip, {
                         key: 0,
                         text: plannedName.value
                       }, {
                         activator: _withCtx$3(({ props: tooltipProps }) => [
-                          _createElementVNode$3("p", _mergeProps$1(tooltipProps, { class: "target-name" }), _toDisplayString$3(plannedName.value), 17)
+                          _createElementVNode$4("p", _mergeProps$1(tooltipProps, { class: "target-name" }), _toDisplayString$4(plannedName.value), 17)
                         ]),
                         _: 1
                       }, 8, ["text"]))
                     : _createCommentVNode$3("", true)
                 ]),
-                _createElementVNode$3("div", _hoisted_13$1, [
-                  _createElementVNode$3("p", {
-                    class: _normalizeClass$1(["inventory-line", inventoryClass.value])
-                  }, _toDisplayString$3(inventoryText.value), 3)
-                ])
+                (showInventory.value)
+                  ? (_openBlock$4(), _createElementBlock$3("div", _hoisted_19$1, [
+                      _createElementVNode$4("p", {
+                        class: _normalizeClass$1(["inventory-line", inventoryClass.value])
+                      }, _toDisplayString$4(inventoryText.value), 3)
+                    ]))
+                  : _createCommentVNode$3("", true)
               ]))
             : _createCommentVNode$3("", true)
         ]),
@@ -1432,21 +1630,21 @@ return (_ctx, _cache) => {
 }
 
 };
-const MediaPosterCard = /*#__PURE__*/_export_sfc(_sfc_main$3, [['__scopeId',"data-v-898b8c93"]]);
+const MediaPosterCard = /*#__PURE__*/_export_sfc(_sfc_main$4, [['__scopeId',"data-v-d85c3b62"]]);
 
-const {resolveComponent:_resolveComponent$2,createVNode:_createVNode$2,createElementVNode:_createElementVNode$2,withCtx:_withCtx$2,toDisplayString:_toDisplayString$2,createTextVNode:_createTextVNode$2,openBlock:_openBlock$2,createBlock:_createBlock$2,createCommentVNode:_createCommentVNode$2} = await importShared('vue');
+const {resolveComponent:_resolveComponent$3,createVNode:_createVNode$3,createElementVNode:_createElementVNode$3,withCtx:_withCtx$2,toDisplayString:_toDisplayString$3,createTextVNode:_createTextVNode$2,openBlock:_openBlock$3,createBlock:_createBlock$2,createCommentVNode:_createCommentVNode$2} = await importShared('vue');
 
 
-const _hoisted_1$2 = { class: "source-title" };
-const _hoisted_2$2 = { class: "automatic-category" };
+const _hoisted_1$3 = { class: "source-title" };
+const _hoisted_2$3 = { class: "automatic-category" };
 const _hoisted_3$2 = { class: "manual-labels" };
 const _hoisted_4$2 = { class: "manual-labels-options" };
 
-const {computed: computed$2,reactive,watch: watch$1} = await importShared('vue');
+const {computed: computed$3,reactive,watch: watch$1} = await importShared('vue');
 
 
 
-const _sfc_main$2 = {
+const _sfc_main$3 = {
   __name: 'ManualIdentifyDialog',
   props: {
   modelValue: Boolean,
@@ -1462,17 +1660,19 @@ const props = __props;
 const emit = __emit;
 const form = reactive({
   media_type: 'tv', tmdb_id: '', season: 1, category: '',
-  mandarin: false, effects: false,
+  mandarin: false, effects: false, extended: false, directors_cut: false,
 });
-const open = computed$2({
+let initialMandarin = false;
+let mandarinWasManual = false;
+const open = computed$3({
   get: () => props.modelValue,
   set: value => emit('update:modelValue', value),
 });
-const categoryItems = computed$2(() => [
+const categoryItems = computed$3(() => [
   { title: '自动分类（MoviePilot）', value: '' },
   ...props.categories.map(value => ({ title: value, value })),
 ]);
-const automaticCategory = computed$2(() => props.item?.details?.automatic_category || props.item?.category || '未分类');
+const automaticCategory = computed$3(() => props.item?.details?.automatic_category || props.item?.category || '未分类');
 
 watch$1(() => [props.modelValue, props.item], ([visible]) => {
   if (!visible || !props.item) return
@@ -1483,7 +1683,11 @@ watch$1(() => [props.modelValue, props.item], ([visible]) => {
   form.category = override.category || '';
   const labels = props.item.details?.site_labels || props.item.details?.manual_labels || {};
   form.mandarin = Boolean(labels.mandarin);
+  initialMandarin = form.mandarin;
+  mandarinWasManual = Boolean(labels.mandarin_manual_override);
   form.effects = Boolean(labels.effects);
+  form.extended = Boolean(labels.extended);
+  form.directors_cut = Boolean(labels.directors_cut);
 }, { immediate: true });
 
 function submit() {
@@ -1499,44 +1703,47 @@ function submit() {
       source: 'manual',
       manual_override: true,
       mandarin: Boolean(form.mandarin),
+      mandarin_override: mandarinWasManual || form.mandarin !== initialMandarin,
       effects: Boolean(form.effects),
+      extended: Boolean(form.extended),
+      directors_cut: Boolean(form.directors_cut),
     },
   });
 }
 
 return (_ctx, _cache) => {
-  const _component_VIcon = _resolveComponent$2("VIcon");
-  const _component_VSpacer = _resolveComponent$2("VSpacer");
-  const _component_VBtn = _resolveComponent$2("VBtn");
-  const _component_VCardTitle = _resolveComponent$2("VCardTitle");
-  const _component_VDivider = _resolveComponent$2("VDivider");
-  const _component_VBtnToggle = _resolveComponent$2("VBtnToggle");
-  const _component_VTextField = _resolveComponent$2("VTextField");
-  const _component_VSelect = _resolveComponent$2("VSelect");
-  const _component_VCheckbox = _resolveComponent$2("VCheckbox");
-  const _component_VCardText = _resolveComponent$2("VCardText");
-  const _component_VCardActions = _resolveComponent$2("VCardActions");
-  const _component_VCard = _resolveComponent$2("VCard");
-  const _component_VDialog = _resolveComponent$2("VDialog");
+  const _component_VIcon = _resolveComponent$3("VIcon");
+  const _component_VSpacer = _resolveComponent$3("VSpacer");
+  const _component_VBtn = _resolveComponent$3("VBtn");
+  const _component_VCardTitle = _resolveComponent$3("VCardTitle");
+  const _component_VDivider = _resolveComponent$3("VDivider");
+  const _component_VBtnToggle = _resolveComponent$3("VBtnToggle");
+  const _component_VTextField = _resolveComponent$3("VTextField");
+  const _component_VSelect = _resolveComponent$3("VSelect");
+  const _component_VCheckbox = _resolveComponent$3("VCheckbox");
+  const _component_VCardText = _resolveComponent$3("VCardText");
+  const _component_VCardActions = _resolveComponent$3("VCardActions");
+  const _component_VCard = _resolveComponent$3("VCard");
+  const _component_VDialog = _resolveComponent$3("VDialog");
 
-  return (_openBlock$2(), _createBlock$2(_component_VDialog, {
+  return (_openBlock$3(), _createBlock$2(_component_VDialog, {
     modelValue: open.value,
-    "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((open).value = $event)),
+    "onUpdate:modelValue": _cache[10] || (_cache[10] = $event => ((open).value = $event)),
     "max-width": "520",
     persistent: ""
   }, {
     default: _withCtx$2(() => [
-      _createVNode$2(_component_VCard, { class: "identify-dialog" }, {
+      _createVNode$3(_component_VCard, { class: "identify-dialog" }, {
         default: _withCtx$2(() => [
-          _createVNode$2(_component_VCardTitle, { class: "dialog-title" }, {
+          _createVNode$3(_component_VCardTitle, { class: "dialog-title" }, {
             default: _withCtx$2(() => [
-              _createVNode$2(_component_VIcon, {
+              _createVNode$3(_component_VIcon, {
                 icon: "mdi-movie-edit-outline",
                 color: "primary"
               }),
-              _cache[9] || (_cache[9] = _createElementVNode$2("span", null, "人工识别", -1)),
-              _createVNode$2(_component_VSpacer),
-              _createVNode$2(_component_VBtn, {
+              _cache[11] || (_cache[11] = _createElementVNode$3("span", null, "人工识别", -1)),
+              _createVNode$3(_component_VSpacer),
+              _createVNode$3(_component_VBtn, {
                 icon: "mdi-close",
                 variant: "text",
                 disabled: __props.loading,
@@ -1546,11 +1753,11 @@ return (_ctx, _cache) => {
             ]),
             _: 1
           }),
-          _createVNode$2(_component_VDivider),
-          _createVNode$2(_component_VCardText, { class: "dialog-form" }, {
+          _createVNode$3(_component_VDivider),
+          _createVNode$3(_component_VCardText, { class: "dialog-form" }, {
             default: _withCtx$2(() => [
-              _createElementVNode$2("p", _hoisted_1$2, _toDisplayString$2(__props.item?.name || __props.item?.source_name || __props.item?.title), 1),
-              _createVNode$2(_component_VBtnToggle, {
+              _createElementVNode$3("p", _hoisted_1$3, _toDisplayString$3(__props.item?.name || __props.item?.source_name || __props.item?.title), 1),
+              _createVNode$3(_component_VBtnToggle, {
                 modelValue: form.media_type,
                 "onUpdate:modelValue": _cache[1] || (_cache[1] = $event => ((form.media_type) = $event)),
                 mandatory: "",
@@ -1560,30 +1767,30 @@ return (_ctx, _cache) => {
                 class: "type-toggle"
               }, {
                 default: _withCtx$2(() => [
-                  _createVNode$2(_component_VBtn, { value: "movie" }, {
+                  _createVNode$3(_component_VBtn, { value: "movie" }, {
                     default: _withCtx$2(() => [
-                      _createVNode$2(_component_VIcon, {
+                      _createVNode$3(_component_VIcon, {
                         icon: "mdi-movie-outline",
                         class: "me-2"
                       }),
-                      _cache[10] || (_cache[10] = _createTextVNode$2("电影", -1))
+                      _cache[12] || (_cache[12] = _createTextVNode$2("电影", -1))
                     ]),
                     _: 1
                   }),
-                  _createVNode$2(_component_VBtn, { value: "tv" }, {
+                  _createVNode$3(_component_VBtn, { value: "tv" }, {
                     default: _withCtx$2(() => [
-                      _createVNode$2(_component_VIcon, {
+                      _createVNode$3(_component_VIcon, {
                         icon: "mdi-television-classic",
                         class: "me-2"
                       }),
-                      _cache[11] || (_cache[11] = _createTextVNode$2("电视剧", -1))
+                      _cache[13] || (_cache[13] = _createTextVNode$2("电视剧", -1))
                     ]),
                     _: 1
                   })
                 ]),
                 _: 1
               }, 8, ["modelValue"]),
-              _createVNode$2(_component_VTextField, {
+              _createVNode$3(_component_VTextField, {
                 modelValue: form.tmdb_id,
                 "onUpdate:modelValue": _cache[2] || (_cache[2] = $event => ((form.tmdb_id) = $event)),
                 type: "number",
@@ -1593,7 +1800,7 @@ return (_ctx, _cache) => {
                 "hide-details": "auto"
               }, null, 8, ["modelValue"]),
               (form.media_type === 'tv')
-                ? (_openBlock$2(), _createBlock$2(_component_VTextField, {
+                ? (_openBlock$3(), _createBlock$2(_component_VTextField, {
                     key: 0,
                     modelValue: form.season,
                     "onUpdate:modelValue": _cache[3] || (_cache[3] = $event => ((form.season) = $event)),
@@ -1605,7 +1812,7 @@ return (_ctx, _cache) => {
                     "persistent-hint": ""
                   }, null, 8, ["modelValue"]))
                 : _createCommentVNode$2("", true),
-              _createVNode$2(_component_VSelect, {
+              _createVNode$3(_component_VSelect, {
                 modelValue: form.category,
                 "onUpdate:modelValue": _cache[4] || (_cache[4] = $event => ((form.category) = $event)),
                 items: categoryItems.value,
@@ -1613,47 +1820,61 @@ return (_ctx, _cache) => {
                 "prepend-inner-icon": "mdi-folder-outline",
                 "hide-details": "auto"
               }, null, 8, ["modelValue", "items"]),
-              _createElementVNode$2("div", _hoisted_2$2, [
-                _cache[12] || (_cache[12] = _createElementVNode$2("span", null, "MoviePilot 自动分类", -1)),
-                _createElementVNode$2("strong", null, _toDisplayString$2(automaticCategory.value), 1)
+              _createElementVNode$3("div", _hoisted_2$3, [
+                _cache[14] || (_cache[14] = _createElementVNode$3("span", null, "MoviePilot 自动分类", -1)),
+                _createElementVNode$3("strong", null, _toDisplayString$3(automaticCategory.value), 1)
               ]),
-              _createElementVNode$2("div", _hoisted_3$2, [
-                _cache[13] || (_cache[13] = _createElementVNode$2("span", { class: "manual-labels-title" }, "手动添加标签", -1)),
-                _createElementVNode$2("div", _hoisted_4$2, [
-                  _createVNode$2(_component_VCheckbox, {
+              _createElementVNode$3("div", _hoisted_3$2, [
+                _cache[15] || (_cache[15] = _createElementVNode$3("span", { class: "manual-labels-title" }, "手动添加标签", -1)),
+                _createElementVNode$3("div", _hoisted_4$2, [
+                  _createVNode$3(_component_VCheckbox, {
                     modelValue: form.mandarin,
                     "onUpdate:modelValue": _cache[5] || (_cache[5] = $event => ((form.mandarin) = $event)),
                     label: "国配",
                     "hide-details": "",
                     density: "compact"
                   }, null, 8, ["modelValue"]),
-                  _createVNode$2(_component_VCheckbox, {
+                  _createVNode$3(_component_VCheckbox, {
                     modelValue: form.effects,
                     "onUpdate:modelValue": _cache[6] || (_cache[6] = $event => ((form.effects) = $event)),
                     label: "特效",
                     "hide-details": "",
                     density: "compact"
+                  }, null, 8, ["modelValue"]),
+                  _createVNode$3(_component_VCheckbox, {
+                    modelValue: form.extended,
+                    "onUpdate:modelValue": _cache[7] || (_cache[7] = $event => ((form.extended) = $event)),
+                    label: "加长版",
+                    "hide-details": "",
+                    density: "compact"
+                  }, null, 8, ["modelValue"]),
+                  _createVNode$3(_component_VCheckbox, {
+                    modelValue: form.directors_cut,
+                    "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((form.directors_cut) = $event)),
+                    label: "导剪版",
+                    "hide-details": "",
+                    density: "compact"
                   }, null, 8, ["modelValue"])
                 ]),
-                _cache[14] || (_cache[14] = _createElementVNode$2("small", null, "标签会写入文件名，并按“国配-特效-REMUX/版本”顺序插入。", -1))
+                _cache[16] || (_cache[16] = _createElementVNode$3("small", null, "标签会写入文件名，顺序为国配、特效、加长版、导剪版、REMUX、制作组。", -1))
               ])
             ]),
             _: 1
           }),
-          _createVNode$2(_component_VDivider),
-          _createVNode$2(_component_VCardActions, { class: "dialog-actions" }, {
+          _createVNode$3(_component_VDivider),
+          _createVNode$3(_component_VCardActions, { class: "dialog-actions" }, {
             default: _withCtx$2(() => [
-              _createVNode$2(_component_VBtn, {
+              _createVNode$3(_component_VBtn, {
                 variant: "text",
                 disabled: __props.loading,
-                onClick: _cache[7] || (_cache[7] = $event => (open.value = false))
+                onClick: _cache[9] || (_cache[9] = $event => (open.value = false))
               }, {
-                default: _withCtx$2(() => [...(_cache[15] || (_cache[15] = [
+                default: _withCtx$2(() => [...(_cache[17] || (_cache[17] = [
                   _createTextVNode$2("取消", -1)
                 ]))]),
                 _: 1
               }, 8, ["disabled"]),
-              _createVNode$2(_component_VBtn, {
+              _createVNode$3(_component_VBtn, {
                 color: "primary",
                 variant: "flat",
                 "prepend-icon": "mdi-check",
@@ -1661,7 +1882,7 @@ return (_ctx, _cache) => {
                 disabled: !Number(form.tmdb_id || 0),
                 onClick: submit
               }, {
-                default: _withCtx$2(() => [...(_cache[16] || (_cache[16] = [
+                default: _withCtx$2(() => [...(_cache[18] || (_cache[18] = [
                   _createTextVNode$2(" 重新识别 ", -1)
                 ]))]),
                 _: 1
@@ -1679,13 +1900,13 @@ return (_ctx, _cache) => {
 }
 
 };
-const ManualIdentifyDialog = /*#__PURE__*/_export_sfc(_sfc_main$2, [['__scopeId',"data-v-5497a064"]]);
+const ManualIdentifyDialog = /*#__PURE__*/_export_sfc(_sfc_main$3, [['__scopeId',"data-v-d8891825"]]);
 
-const {resolveComponent:_resolveComponent$1,createVNode:_createVNode$1,toDisplayString:_toDisplayString$1,createElementVNode:_createElementVNode$1,withCtx:_withCtx$1,createTextVNode:_createTextVNode$1,openBlock:_openBlock$1,createBlock:_createBlock$1,createCommentVNode:_createCommentVNode$1,renderList:_renderList$1,Fragment:_Fragment$1,createElementBlock:_createElementBlock$1} = await importShared('vue');
+const {resolveComponent:_resolveComponent$2,createVNode:_createVNode$2,toDisplayString:_toDisplayString$2,createElementVNode:_createElementVNode$2,withCtx:_withCtx$1,createTextVNode:_createTextVNode$1,openBlock:_openBlock$2,createBlock:_createBlock$1,createCommentVNode:_createCommentVNode$1,renderList:_renderList$1,Fragment:_Fragment$1,createElementBlock:_createElementBlock$2} = await importShared('vue');
 
 
-const _hoisted_1$1 = { class: "file-manager-browser" };
-const _hoisted_2$1 = { class: "browser-toolbar" };
+const _hoisted_1$2 = { class: "file-manager-browser" };
+const _hoisted_2$2 = { class: "browser-toolbar" };
 const _hoisted_3$1 = ["onClick"];
 const _hoisted_4$1 = { class: "batch-progress-line" };
 const _hoisted_5$1 = { class: "entry-list" };
@@ -1695,11 +1916,11 @@ const _hoisted_7$1 = {
   class: "entry-name"
 };
 
-const {computed: computed$1,onBeforeUnmount: onBeforeUnmount$1,onMounted: onMounted$1,ref: ref$1} = await importShared('vue');
+const {computed: computed$2,onBeforeUnmount: onBeforeUnmount$1,onMounted: onMounted$1,ref: ref$1} = await importShared('vue');
 
 
 
-const _sfc_main$1 = {
+const _sfc_main$2 = {
   __name: 'FileManagerBrowser',
   props: {
   api: { type: Object, default: () => ({}) },
@@ -1717,13 +1938,13 @@ const batchTask = ref$1(null);
 const errorMessage = ref$1('');
 const successMessage = ref$1('');
 let batchPollTimer = null;
-const batchRunning = computed$1(() => batchTask.value?.state === 'running');
-const batchProgress = computed$1(() => {
+const batchRunning = computed$2(() => batchTask.value?.state === 'running');
+const batchProgress = computed$2(() => {
   const total = Number(batchTask.value?.total || 0);
   return total ? Math.round((Number(batchTask.value?.processed || 0) / total) * 100) : 0
 });
 
-const breadcrumbs = computed$1(() => {
+const breadcrumbs = computed$2(() => {
   const path = String(currentPath.value || '/').replaceAll('\\', '/');
   const parts = path.split('/').filter(Boolean);
   const items = [{ title: '/', path: '/' }];
@@ -1822,39 +2043,39 @@ onMounted$1(() => browse('/'));
 onBeforeUnmount$1(() => window.clearTimeout(batchPollTimer));
 
 return (_ctx, _cache) => {
-  const _component_VBtn = _resolveComponent$1("VBtn");
-  const _component_VBreadcrumbs = _resolveComponent$1("VBreadcrumbs");
-  const _component_VSpacer = _resolveComponent$1("VSpacer");
-  const _component_VAlert = _resolveComponent$1("VAlert");
-  const _component_VProgressLinear = _resolveComponent$1("VProgressLinear");
-  const _component_VIcon = _resolveComponent$1("VIcon");
-  const _component_VEmptyState = _resolveComponent$1("VEmptyState");
+  const _component_VBtn = _resolveComponent$2("VBtn");
+  const _component_VBreadcrumbs = _resolveComponent$2("VBreadcrumbs");
+  const _component_VSpacer = _resolveComponent$2("VSpacer");
+  const _component_VAlert = _resolveComponent$2("VAlert");
+  const _component_VProgressLinear = _resolveComponent$2("VProgressLinear");
+  const _component_VIcon = _resolveComponent$2("VIcon");
+  const _component_VEmptyState = _resolveComponent$2("VEmptyState");
 
-  return (_openBlock$1(), _createElementBlock$1("div", _hoisted_1$1, [
-    _createElementVNode$1("div", _hoisted_2$1, [
-      _createVNode$1(_component_VBtn, {
+  return (_openBlock$2(), _createElementBlock$2("div", _hoisted_1$2, [
+    _createElementVNode$2("div", _hoisted_2$2, [
+      _createVNode$2(_component_VBtn, {
         icon: "mdi-arrow-up",
         variant: "text",
         disabled: !parentPath.value || loading.value,
         "aria-label": "返回上级",
         onClick: _cache[0] || (_cache[0] = $event => (browse(parentPath.value)))
       }, null, 8, ["disabled"]),
-      _createVNode$1(_component_VBreadcrumbs, {
+      _createVNode$2(_component_VBreadcrumbs, {
         items: breadcrumbs.value,
         density: "compact",
         class: "path-breadcrumbs"
       }, {
         item: _withCtx$1(({ item }) => [
-          _createElementVNode$1("button", {
+          _createElementVNode$2("button", {
             type: "button",
             class: "breadcrumb-link",
             onClick: $event => (browse(item.path))
-          }, _toDisplayString$1(item.title), 9, _hoisted_3$1)
+          }, _toDisplayString$2(item.title), 9, _hoisted_3$1)
         ]),
         _: 1
       }, 8, ["items"]),
-      _createVNode$1(_component_VSpacer),
-      _createVNode$1(_component_VBtn, {
+      _createVNode$2(_component_VSpacer),
+      _createVNode$2(_component_VBtn, {
         color: "primary",
         variant: "tonal",
         size: "small",
@@ -1868,7 +2089,7 @@ return (_ctx, _cache) => {
         ]))]),
         _: 1
       }, 8, ["loading", "disabled"]),
-      _createVNode$1(_component_VBtn, {
+      _createVNode$2(_component_VBtn, {
         icon: "mdi-refresh",
         variant: "text",
         loading: loading.value,
@@ -1877,7 +2098,7 @@ return (_ctx, _cache) => {
       }, null, 8, ["loading"])
     ]),
     (errorMessage.value)
-      ? (_openBlock$1(), _createBlock$1(_component_VAlert, {
+      ? (_openBlock$2(), _createBlock$1(_component_VAlert, {
           key: 0,
           type: "error",
           variant: "tonal",
@@ -1885,13 +2106,13 @@ return (_ctx, _cache) => {
           class: "browser-alert"
         }, {
           default: _withCtx$1(() => [
-            _createTextVNode$1(_toDisplayString$1(errorMessage.value), 1)
+            _createTextVNode$1(_toDisplayString$2(errorMessage.value), 1)
           ]),
           _: 1
         }))
       : _createCommentVNode$1("", true),
     (successMessage.value)
-      ? (_openBlock$1(), _createBlock$1(_component_VAlert, {
+      ? (_openBlock$2(), _createBlock$1(_component_VAlert, {
           key: 1,
           type: "success",
           variant: "tonal",
@@ -1899,13 +2120,13 @@ return (_ctx, _cache) => {
           class: "browser-alert"
         }, {
           default: _withCtx$1(() => [
-            _createTextVNode$1(_toDisplayString$1(successMessage.value), 1)
+            _createTextVNode$1(_toDisplayString$2(successMessage.value), 1)
           ]),
           _: 1
         }))
       : _createCommentVNode$1("", true),
     (batchRunning.value)
-      ? (_openBlock$1(), _createBlock$1(_component_VAlert, {
+      ? (_openBlock$2(), _createBlock$1(_component_VAlert, {
           key: 2,
           type: "info",
           variant: "tonal",
@@ -1913,11 +2134,11 @@ return (_ctx, _cache) => {
           class: "browser-alert"
         }, {
           default: _withCtx$1(() => [
-            _createElementVNode$1("div", _hoisted_4$1, [
-              _createElementVNode$1("span", null, "正在识别：" + _toDisplayString$1(batchTask.value.current_item || '读取当前目录'), 1),
-              _createElementVNode$1("span", null, _toDisplayString$1(batchTask.value.processed || 0) + "/" + _toDisplayString$1(batchTask.value.total || 0), 1)
+            _createElementVNode$2("div", _hoisted_4$1, [
+              _createElementVNode$2("span", null, "正在识别：" + _toDisplayString$2(batchTask.value.current_item || '读取当前目录'), 1),
+              _createElementVNode$2("span", null, _toDisplayString$2(batchTask.value.processed || 0) + "/" + _toDisplayString$2(batchTask.value.total || 0), 1)
             ]),
-            _createVNode$1(_component_VProgressLinear, {
+            _createVNode$2(_component_VProgressLinear, {
               "model-value": batchProgress.value,
               height: "4",
               class: "mt-2"
@@ -1926,35 +2147,35 @@ return (_ctx, _cache) => {
           _: 1
         }))
       : _createCommentVNode$1("", true),
-    _createElementVNode$1("div", _hoisted_5$1, [
-      (_openBlock$1(true), _createElementBlock$1(_Fragment$1, null, _renderList$1(entries.value, (entry) => {
-        return (_openBlock$1(), _createElementBlock$1("div", {
+    _createElementVNode$2("div", _hoisted_5$1, [
+      (_openBlock$2(true), _createElementBlock$2(_Fragment$1, null, _renderList$1(entries.value, (entry) => {
+        return (_openBlock$2(), _createElementBlock$2("div", {
           key: entry.path,
           class: "entry-row"
         }, [
           (entry.type === 'dir')
-            ? (_openBlock$1(), _createElementBlock$1("button", {
+            ? (_openBlock$2(), _createElementBlock$2("button", {
                 key: 0,
                 type: "button",
                 class: "entry-name entry-link",
                 onClick: $event => (browse(entry.path))
               }, [
-                _createVNode$1(_component_VIcon, {
+                _createVNode$2(_component_VIcon, {
                   icon: "mdi-folder",
                   color: "amber",
                   size: "22"
                 }),
-                _createElementVNode$1("span", null, _toDisplayString$1(entry.name), 1)
+                _createElementVNode$2("span", null, _toDisplayString$2(entry.name), 1)
               ], 8, _hoisted_6$1))
-            : (_openBlock$1(), _createElementBlock$1("div", _hoisted_7$1, [
-                _createVNode$1(_component_VIcon, {
+            : (_openBlock$2(), _createElementBlock$2("div", _hoisted_7$1, [
+                _createVNode$2(_component_VIcon, {
                   icon: "mdi-file-outline",
                   color: "blue-grey-lighten-1",
                   size: "22"
                 }),
-                _createElementVNode$1("span", null, _toDisplayString$1(entry.name), 1)
+                _createElementVNode$2("span", null, _toDisplayString$2(entry.name), 1)
               ])),
-          _createVNode$1(_component_VBtn, {
+          _createVNode$2(_component_VBtn, {
             color: "primary",
             variant: "tonal",
             size: "small",
@@ -1972,13 +2193,13 @@ return (_ctx, _cache) => {
       }), 128))
     ]),
     (loading.value)
-      ? (_openBlock$1(), _createBlock$1(_component_VProgressLinear, {
+      ? (_openBlock$2(), _createBlock$1(_component_VProgressLinear, {
           key: 3,
           indeterminate: "",
           color: "primary"
         }))
       : (!entries.value.length)
-        ? (_openBlock$1(), _createBlock$1(_component_VEmptyState, {
+        ? (_openBlock$2(), _createBlock$1(_component_VEmptyState, {
             key: 4,
             icon: "mdi-folder-open-outline",
             title: "当前目录为空"
@@ -1989,7 +2210,63 @@ return (_ctx, _cache) => {
 }
 
 };
-const FileManagerBrowser = /*#__PURE__*/_export_sfc(_sfc_main$1, [['__scopeId',"data-v-92edeb24"]]);
+const FileManagerBrowser = /*#__PURE__*/_export_sfc(_sfc_main$2, [['__scopeId',"data-v-92edeb24"]]);
+
+const {toDisplayString:_toDisplayString$1,createElementVNode:_createElementVNode$1,resolveComponent:_resolveComponent$1,createVNode:_createVNode$1,openBlock:_openBlock$1,createElementBlock:_createElementBlock$1} = await importShared('vue');
+
+
+const _hoisted_1$1 = {
+  class: "card-pagination",
+  "aria-label": "卡片分页"
+};
+const _hoisted_2$1 = { class: "page-range" };
+
+const {computed: computed$1} = await importShared('vue');
+
+
+
+const _sfc_main$1 = {
+  __name: 'CardPagination',
+  props: {
+  page: { type: Number, required: true },
+  pageSize: { type: Number, required: true },
+  total: { type: Number, required: true },
+  disabled: Boolean,
+},
+  emits: ['change'],
+  setup(__props, { emit: __emit }) {
+
+const props = __props;
+const emit = __emit;
+const pageCount = computed$1(() => Math.max(1, Math.ceil(props.total / props.pageSize)));
+const first = computed$1(() => props.total ? (props.page - 1) * props.pageSize + 1 : 0);
+
+return (_ctx, _cache) => {
+  const _component_VPagination = _resolveComponent$1("VPagination");
+
+  return (_openBlock$1(), _createElementBlock$1("nav", _hoisted_1$1, [
+    _createElementVNode$1("span", _hoisted_2$1, _toDisplayString$1(first.value) + "–" + _toDisplayString$1(Math.min(__props.page * __props.pageSize, __props.total)) + " / " + _toDisplayString$1(__props.total), 1),
+    _createVNode$1(_component_VPagination, {
+      "model-value": __props.page,
+      length: pageCount.value,
+      "total-visible": 3,
+      disabled: __props.disabled,
+      density: "compact",
+      size: "small",
+      "first-aria-label": "第一页",
+      "previous-aria-label": "上一页",
+      "next-aria-label": "下一页",
+      "last-aria-label": "最后一页",
+      "page-aria-label": "第 {0} 页",
+      "current-page-aria-label": "第 {0} 页，当前页",
+      "onUpdate:modelValue": _cache[0] || (_cache[0] = $event => (emit('change', $event)))
+    }, null, 8, ["model-value", "length", "disabled"])
+  ]))
+}
+}
+
+};
+const CardPagination = /*#__PURE__*/_export_sfc(_sfc_main$1, [['__scopeId',"data-v-18b23643"]]);
 
 const {resolveComponent:_resolveComponent,createVNode:_createVNode,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,createTextVNode:_createTextVNode,withCtx:_withCtx,mergeProps:_mergeProps,renderList:_renderList,Fragment:_Fragment,openBlock:_openBlock,createElementBlock:_createElementBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,normalizeClass:_normalizeClass,withKeys:_withKeys} = await importShared('vue');
 
@@ -2055,8 +2332,9 @@ const _hoisted_37 = { class: "rss-feed-url" };
 const _hoisted_38 = { class: "url-cell" };
 const _hoisted_39 = { class: "url-cell" };
 
-const {computed,onBeforeUnmount,onMounted,ref,watch} = await importShared('vue');
+const {computed,onBeforeUnmount,onMounted,ref,shallowRef,watch} = await importShared('vue');
 
+const cardPageSize = 30;
 
 const _sfc_main = {
   __name: 'AppPage',
@@ -2076,8 +2354,9 @@ const loading = ref(false);
 const errorMessage = ref('');
 const successMessage = ref('');
 const overview = ref({ plugin: {}, counts: {}, capabilities: {} });
-const rows = ref([]);
+const rows = shallowRef([]);
 const total = ref(0);
+const cardPage = ref(1);
 const mediaStateCounts = ref({});
 const qbViewCounts = ref({});
 const rssTasks = ref([]);
@@ -2089,16 +2368,25 @@ const itemBusyKey = ref('');
 const batchAction = ref('');
 const identifyDialog = ref(false);
 const identifyItem = ref(null);
-const mediaState = ref('identified');
+const mediaState = ref(readStoredView(
+  'rssallinone.library-state',
+  ['identified', 'unidentified', 'existing', 'pending', 'imported', 'rolled_back'],
+  'identified',
+));
 const mediaType = ref('');
 const mediaRssTaskIds = ref([]);
 const libraryMobileFiltersOpen = ref(false);
 const qbDownloaders = ref([]);
 const qbDownloader = ref('');
-const qbView = ref('pending');
+const qbView = ref(readStoredView(
+  'rssallinone.qb-view',
+  ['existing', 'pending'],
+  'pending',
+));
 const qbKeyword = ref('');
 const qbMobileFiltersOpen = ref(false);
 const qbTask = ref(null);
+const analysisTask = ref(null);
 const qbPresenceChecking = ref(false);
 const rssTestingTaskId = ref('');
 const rssRunningTaskId = ref('');
@@ -2119,6 +2407,8 @@ const clearingTasks = ref(false);
 let qbPollTimer = null;
 let rssPollTimer = null;
 let pendingImportPollTimer = null;
+let analysisPollTimer = null;
+let disposed = false;
 let activeLoadId = 0;
 
 const tabs = [
@@ -2197,6 +2487,7 @@ const taskTypeLabels = {
   qb_refresh: 'QB 刷新识别',
   file_batch_recognition: '文件批量识别',
   manual_local_init: '手动添加本地初始化',
+  media_analysis: '媒体分析',
 };
 
 const taskStateLabels = {
@@ -2285,6 +2576,9 @@ function normalizeTaskRows(items) {
     const firstResultError = (item.result?.errors || []).find(error => error?.message)?.message || '';
     const hasFailures = Number(item.failed || item.result?.failed || 0) > 0
       || Boolean(item.error_message || item.result?.errors?.length);
+    const resultText = conciseTaskError(
+      item.error_message || firstResultError || (hasFailures ? '存在失败项目' : '-'),
+    );
     return {
       ...item,
       task_type_text: taskTypeLabels[item.task_type] || item.task_type || '未知任务',
@@ -2293,9 +2587,7 @@ function normalizeTaskRows(items) {
         ? '部分失败' : taskStateLabels[item.state] || item.state || '未知状态',
       current_item: item.current_item || '-',
       progress_text: `${item.processed || 0}/${item.total || 0}`,
-      result_text: item.error_message
-        || firstResultError
-        || (hasFailures ? '存在失败项目' : '-'),
+      result_text: resultText || (hasFailures ? '存在失败项目' : '-'),
     }
   })
 }
@@ -2308,6 +2600,33 @@ function taskStateColor(state) {
     failed: 'error',
     cancelled: 'warning',
   }[state] || 'default'
+}
+
+function readStoredView(key, allowedValues, fallback) {
+  try {
+    const value = window.localStorage.getItem(key);
+    return allowedValues.includes(value) ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function persistStoredView(key, value, allowedValues) {
+  if (!allowedValues.includes(value)) return
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Keep filtering usable when browser storage is unavailable.
+  }
+}
+
+function conciseTaskError(value) {
+  return String(value)
+    .replace(/\s*[:：]?\s*https?:\/\/[^\s"'<>]+/gi, '')
+    .replace(/\b(?:for\s+)?url\s*[:=]?\s*\(?\s*$/i, '')
+    .replace(/\s*[,;，；|]+\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function uniqueTexts(values) {
@@ -2422,6 +2741,17 @@ async function refreshMainPage() {
 }
 
 async function reloadForFilter() {
+  cardPage.value = 1;
+  rows.value = [];
+  clearSelection();
+  await loadActive();
+}
+
+async function changeCardPage(value) {
+  const page = Math.max(1, Math.min(Number(value) || 1, Math.max(1, Math.ceil(total.value / cardPageSize))));
+  if (page === cardPage.value || loading.value || batchAction.value || itemBusyKey.value) return
+  cardPage.value = page;
+  rows.value = [];
   clearSelection();
   await loadActive();
 }
@@ -2445,15 +2775,24 @@ async function clearBackgroundTasks() {
   }
 }
 
-async function loadCategories() {
+async function loadCategories(isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/categories'));
+  if (response?.success === false) throw new Error(response.message || '读取分类失败')
+  if (!isCurrent()) return response
   categoryOptions.value = response?.items || [];
+  return response
 }
 
-async function loadOverview() {
+async function loadOverview(isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/overview'));
+  if (response?.success === false) throw new Error(response.message || '读取总览失败')
+  if (!isCurrent()) return response
   overview.value = response || overview.value;
   if (response?.pending_import) pendingImport.value = response.pending_import;
+  if (response?.analysis_task?.id && !['queued', 'running'].includes(analysisTask.value?.state)) {
+    analysisTask.value = response.analysis_task;
+    scheduleAnalysisPoll(response.analysis_task.id);
+  }
   if (response?.qb_task?.id && !qbTask.value?.id) {
     qbTask.value = response.qb_task;
     scheduleQbPoll(response.qb_task.id);
@@ -2474,6 +2813,7 @@ async function loadOverview() {
     rssBackgroundTask.value = response.rss_task;
     scheduleRssPoll(response.rss_task.id);
   }
+  return response
 }
 
 async function loadPendingImportStatus({ reloadCards = false } = {}) {
@@ -2533,10 +2873,12 @@ async function cancelPendingImportWait() {
   }
 }
 
-async function loadQbDownloaders() {
+async function loadQbDownloaders(isCurrent = () => true) {
   const response = unwrap(
     await props.api.get('plugin/RssAllInOne/qb/downloaders'),
   );
+  if (response?.success === false) throw new Error(response.message || '读取 qB 节点失败')
+  if (!isCurrent()) return response
   allQbDownloaders.value = response?.items || [];
   qbDownloaders.value = allQbDownloaders.value
     .filter(item => (item.categories || []).length > 0)
@@ -2545,22 +2887,27 @@ async function loadQbDownloaders() {
       value: item.name,
       disabled: !item.ready,
     }));
+  return response
 }
 
-async function loadSites(strict = false) {
+async function loadSites(strict = false, isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/sites'));
+  if (!isCurrent()) return response
   if (!response?.success) {
     siteIdentities.value = [];
     if (strict) throw new Error(response?.message || '读取站点身份失败')
-    return
+    return response
   }
   siteIdentities.value = response.items || [];
+  return response
 }
 
-async function loadRssTasks() {
+async function loadRssTasks(isCurrent = () => true) {
   const response = unwrap(await props.api.get('plugin/RssAllInOne/rss/tasks', {
     params: { offset: 0, limit: 100 },
   }));
+  if (response?.success === false) throw new Error(response.message || '读取 RSS 任务失败')
+  if (!isCurrent()) return response
   rssTasks.value = response?.items || [];
   return response
 }
@@ -2574,37 +2921,43 @@ async function loadActive() {
     || activeTab.value !== requestedTab
     || (requestedTab === 'vt' && vtTab.value !== requestedVtTab)
   );
+  const isCurrent = () => !isStale();
+  let contextRefresh = Promise.resolve();
+  const refreshContext = loaders => {
+    contextRefresh = Promise.allSettled(loaders.map(load => load())).then(results => {
+      if (isStale()) return
+      const errors = results.filter(result => result.status === 'rejected');
+      if (errors.length && !errorMessage.value) {
+        errorMessage.value = errors.map(result => result.reason?.message || '辅助数据加载失败').join('；');
+      }
+    });
+  };
   loading.value = true;
   errorMessage.value = '';
   successMessage.value = '';
   try {
-    await loadOverview();
-    if (isStale()) return
-    if (['library', 'qb'].includes(requestedTab)) {
-      await loadCategories();
-      if (isStale()) return
-    }
-    if (requestedTab === 'library') {
-      await loadRssTasks();
-      if (isStale()) return
-    }
     if (requestedTab === 'overview') {
+      await loadOverview(isCurrent);
+      if (isStale()) return
       rows.value = [];
       total.value = 0;
       return
     }
     if (requestedTab === 'files') {
+      await loadOverview(isCurrent);
+      if (isStale()) return
       rows.value = [];
       total.value = 0;
       return
     }
 
     if (requestedTab === 'vt' && requestedVtTab === 'rss_tasks') {
-      const [response] = await Promise.all([
-        loadRssTasks(),
-        loadQbDownloaders(),
-        loadSites(false),
+      refreshContext([
+        () => loadOverview(isCurrent),
+        () => loadQbDownloaders(isCurrent),
+        () => loadSites(false, isCurrent),
       ]);
+      const response = await loadRssTasks(isCurrent);
       if (isStale()) return
       rssTasks.value = response?.items || [];
       rows.value = [];
@@ -2613,7 +2966,8 @@ async function loadActive() {
     }
 
     if (requestedTab === 'vt' && requestedVtTab === 'sites') {
-      await loadSites(true);
+      refreshContext([() => loadOverview(isCurrent)]);
+      await loadSites(true, isCurrent);
       if (isStale()) return
       rows.value = siteIdentities.value;
       total.value = siteIdentities.value.length;
@@ -2622,6 +2976,9 @@ async function loadActive() {
 
     let path = '';
     let params = { offset: 0, limit: 100 };
+    if (['library', 'qb'].includes(requestedTab)) {
+      params = { offset: (cardPage.value - 1) * cardPageSize, limit: cardPageSize, compact: true };
+    }
     if (requestedTab === 'library') {
       path = 'media';
       params = {
@@ -2636,7 +2993,7 @@ async function loadActive() {
         ...params,
         downloader_id: qbDownloader.value,
         view: qbView.value,
-        keyword: qbKeyword.value.trim(),
+        keyword: (qbKeyword.value || '').trim(),
       };
     } else if (requestedTab === 'tasks') {
       path = 'tasks';
@@ -2645,14 +3002,39 @@ async function loadActive() {
     }
 
     if (!path) {
+      await loadOverview(isCurrent);
+      if (isStale()) return
       rows.value = [];
       total.value = 0;
       return
     }
-    const response = unwrap(
-      await props.api.get(`plugin/RssAllInOne/${path}`, { params }),
-    );
+
+    const contextLoaders = [() => loadOverview(isCurrent)];
+    if (requestedTab === 'library') {
+      contextLoaders.push(
+        () => loadCategories(isCurrent),
+        () => loadRssTasks(isCurrent),
+      );
+    } else if (requestedTab === 'qb') {
+      contextLoaders.push(
+        () => loadCategories(isCurrent),
+        () => loadQbDownloaders(isCurrent),
+      );
+    }
+    refreshContext(contextLoaders);
+    const response = unwrap(await props.api.get(`plugin/RssAllInOne/${path}`, { params }));
     if (isStale()) return
+    if (response?.success === false) throw new Error(response.message || '数据加载失败')
+    if (['library', 'qb'].includes(requestedTab)) {
+      const lastPage = Math.max(1, Math.ceil(Number(response?.total || 0) / cardPageSize));
+      if (cardPage.value > lastPage) {
+        cardPage.value = lastPage;
+        rows.value = [];
+        clearSelection();
+        await loadActive();
+        return
+      }
+    }
     const items = response?.items || [];
     if (requestedTab === 'tasks') {
       rows.value = normalizeTaskRows(items);
@@ -2661,6 +3043,7 @@ async function loadActive() {
       rows.value = items.map(item => ({
         ...item,
         row_key: item.id,
+        media_category: item.card_summary?.media_category || item.details?.path_plan?.category || item.category,
         poster: item.poster || item.details?.media?.poster_path || '',
         inventory_state: item.details?.inventory?.folder_status === 'exists'
           ? (Number(item.details?.inventory?.missing_count || 0) ? 'partial' : 'exists')
@@ -2670,6 +3053,13 @@ async function loadActive() {
     } else if (requestedTab === 'qb') {
       qbViewCounts.value = response?.view_counts || {};
       rows.value = items.map(item => {
+        if (item.card_summary) return {
+          ...item,
+          row_key: `${item.downloader_id}:${item.info_hash}`,
+          qb_category: item.category,
+          media_category: item.card_summary.media_category || item.details?.automatic_category || '',
+          target_name: item.card_summary.target_name,
+        }
         const recognition = torrentRecognition(item);
         const mappings = item.details?.file_mappings || [];
         const pendingMappings = mappings.filter(mapping => !mapping.inventory_exists).length;
@@ -2693,6 +3083,7 @@ async function loadActive() {
       rows.value = items;
     }
     total.value = Number(response?.total || 0);
+    selectedKeys.value = selectedKeys.value.filter(key => rows.value.some(item => itemKey(item) === key));
   } catch (error) {
     if (isStale()) return
     errorMessage.value = error?.message || '数据加载失败';
@@ -2700,6 +3091,7 @@ async function loadActive() {
     total.value = 0;
   } finally {
     if (loadId === activeLoadId) loading.value = false;
+    await contextRefresh;
   }
 }
 
@@ -3044,6 +3436,68 @@ function openIdentify(item) {
   identifyDialog.value = true;
 }
 
+function scheduleAnalysisPoll(taskId) {
+  if (disposed || !taskId) return
+  window.clearTimeout(analysisPollTimer);
+  analysisPollTimer = window.setTimeout(() => pollAnalysisTask(taskId), 1500);
+}
+
+async function runAnalysis(item, kind) {
+  if (['queued', 'running'].includes(analysisTask.value?.state)) return
+  const mediaId = activeTab.value === 'qb' ? item.media_id : item.id;
+  if (!mediaId) return
+  errorMessage.value = '';
+  successMessage.value = '';
+  analysisTask.value = { state: 'queued', result: { media_id: mediaId, kind } };
+  try {
+    const response = unwrap(await props.api.post('plugin/RssAllInOne/media/analysis/run', {
+      media_id: mediaId, kind,
+    }));
+    if (disposed) return
+    if (!response?.success || !response.task_id) throw new Error(response?.message || '启动提取失败')
+    analysisTask.value = { id: response.task_id, state: 'queued', result: { media_id: mediaId, kind } };
+    successMessage.value = response.message || '提取已启动';
+    scheduleAnalysisPoll(response.task_id);
+  } catch (error) {
+    if (disposed) return
+    analysisTask.value = null;
+    errorMessage.value = error?.message || '启动提取失败';
+  }
+}
+
+async function pollAnalysisTask(taskId) {
+  if (disposed) return
+  try {
+    const response = unwrap(await props.api.get(`plugin/RssAllInOne/tasks/${taskId}`));
+    if (disposed || analysisTask.value?.id !== taskId) return
+    if (!response?.success || !response.task) throw new Error(response?.message || '读取提取进度失败')
+    analysisTask.value = response.task;
+    if (['queued', 'running'].includes(response.task.state)) {
+      scheduleAnalysisPoll(taskId);
+      return
+    }
+    const result = response.task.result || {};
+    const label = { sha1: 'SHA1', intro: '片头', metadata: '媒体信息' }[result.kind] || '媒体信息';
+    await loadActive();
+    if (disposed) return
+    if (response.task.state === 'succeeded') {
+      const stage = result.summary?.[result.kind] || {};
+      successMessage.value = result.kind === 'sha1'
+        ? `SHA1 计算完成：${result.succeeded || 0}/${result.total || 0} 个文件${result.skipped ? `；库存已存在，跳过 ${result.skipped} 个文件` : ''}`
+        : result.kind === 'intro'
+        ? `片头提取完成：已检测 ${stage.completed || 0}/${stage.total || result.total || 0} · 匹配 ${stage.matched || 0} · 未匹配 ${stage.unmatched || 0}${stage.state === 'waiting_peers' || stage.state === 'pending' ? ' · 等待可比较的同季剧集' : ''}`
+        : `${label}提取完成：${result.succeeded || 0}/${result.total || 0} 个文件`;
+    } else {
+      errorMessage.value = response.task.error_message || `${label}${result.kind === 'sha1' ? '计算' : '提取'}失败，请查看后台任务`;
+    }
+  } catch (error) {
+    if (disposed) return
+    errorMessage.value = error?.message || '读取提取进度失败';
+    // Keep the running state and reconnect; a temporary request error must not allow duplicate work.
+    scheduleAnalysisPoll(taskId);
+  }
+}
+
 async function refreshItem(item) {
   const key = itemKey(item);
   if (activeTab.value === 'library' && !item.id) {
@@ -3241,19 +3695,13 @@ function rssTestColor(state) {
 
 watch(activeTab, async value => {
   activeLoadId += 1;
+  cardPage.value = 1;
   clearSelection();
   libraryMobileFiltersOpen.value = false;
   qbMobileFiltersOpen.value = false;
   rows.value = [];
   total.value = 0;
   loading.value = true;
-  if (value === 'qb' && qbDownloaders.value.length === 0) {
-    try {
-      await loadQbDownloaders();
-    } catch (error) {
-      errorMessage.value = error?.message || '读取 qB 节点失败';
-    }
-  }
   if (activeTab.value !== value) return
   await loadActive();
 }, { flush: 'sync' });
@@ -3268,20 +3716,43 @@ watch(vtTab, () => {
 }, { flush: 'sync' });
 watch([mediaState, mediaType, mediaRssTaskIds], () => {
   clearSelection();
-  if (activeTab.value === 'library') loadActive();
+  if (activeTab.value === 'library') {
+    cardPage.value = 1;
+    rows.value = [];
+    total.value = 0;
+    loadActive();
+  }
 });
+watch(mediaState, value => persistStoredView(
+  'rssallinone.library-state',
+  value,
+  ['identified', 'unidentified', 'existing', 'pending', 'imported', 'rolled_back'],
+));
 watch([qbDownloader, qbView], () => {
   clearSelection();
-  if (activeTab.value === 'qb') loadActive();
+  if (activeTab.value === 'qb') {
+    cardPage.value = 1;
+    rows.value = [];
+    total.value = 0;
+    loadActive();
+  }
 });
+watch(qbView, value => persistStoredView(
+  'rssallinone.qb-view',
+  value,
+  ['existing', 'pending'],
+));
 onMounted(async () => {
   await refreshMainPage();
   schedulePendingImportPoll();
 });
 onBeforeUnmount(() => {
+  disposed = true;
+  activeLoadId += 1;
   window.clearTimeout(qbPollTimer);
   window.clearTimeout(rssPollTimer);
   window.clearTimeout(pendingImportPollTimer);
+  window.clearTimeout(analysisPollTimer);
 });
 
 return (_ctx, _cache) => {
@@ -3752,7 +4223,7 @@ return (_ctx, _cache) => {
                 (rows.value.length)
                   ? (_openBlock(), _createElementBlock("div", {
                       key: 0,
-                      class: _normalizeClass(["selection-bar management-selection-row", { 'has-selection': selectedKeys.value.length > 0 }])
+                      class: _normalizeClass(["selection-bar management-selection-row", { 'has-selection': selectedKeys.value.length > 0, 'has-pagination': total.value > cardPageSize }])
                     }, [
                       _createElementVNode("span", null, "已选 " + _toDisplayString(selectedKeys.value.length) + " 项", 1),
                       _createVNode(_component_VBtn, {
@@ -3761,7 +4232,7 @@ return (_ctx, _cache) => {
                         onClick: selectAllVisible
                       }, {
                         default: _withCtx(() => [...(_cache[34] || (_cache[34] = [
-                          _createTextVNode("全选当前", -1)
+                          _createTextVNode("全选本页", -1)
                         ]))]),
                         _: 1
                       }),
@@ -3879,7 +4350,18 @@ return (_ctx, _cache) => {
                               ]))]),
                               _: 1
                             }, 8, ["disabled", "loading"])
-                          ]))
+                          ])),
+                      (total.value > cardPageSize)
+                        ? (_openBlock(), _createBlock(CardPagination, {
+                            key: 2,
+                            class: "toolbar-pagination",
+                            page: cardPage.value,
+                            "page-size": cardPageSize,
+                            total: total.value,
+                            disabled: loading.value || Boolean(batchAction.value) || Boolean(itemBusyKey.value),
+                            onChange: changeCardPage
+                          }, null, 8, ["page", "total", "disabled"]))
+                        : _createCommentVNode("", true)
                     ], 2))
                   : _createCommentVNode("", true)
               ]),
@@ -3892,12 +4374,14 @@ return (_ctx, _cache) => {
                         mode: item.state === 'imported' ? 'imported' : 'pending',
                         selected: selectedKeys.value.includes(itemKey(item)),
                         busy: itemBusyKey.value === itemKey(item),
+                        "analysis-task": analysisTask.value,
+                        onAnalyze: runAnalysis,
                         onToggle: toggleSelected,
                         onRefresh: refreshItem,
                         onEdit: openIdentify,
                         onDelete: deleteMediaRecord,
                         onMarkUnidentified: markUnidentified
-                      }, null, 8, ["item", "mode", "selected", "busy"]))
+                      }, null, 8, ["item", "mode", "selected", "busy", "analysis-task"]))
                     }), 128))
                   ]))
                 : (!loading.value)
@@ -3913,6 +4397,16 @@ return (_ctx, _cache) => {
                     indeterminate: "",
                     color: "primary"
                   }))
+                : _createCommentVNode("", true),
+              (total.value > cardPageSize)
+                ? (_openBlock(), _createBlock(CardPagination, {
+                    key: 3,
+                    page: cardPage.value,
+                    "page-size": cardPageSize,
+                    total: total.value,
+                    disabled: loading.value || Boolean(batchAction.value) || Boolean(itemBusyKey.value),
+                    onChange: changeCardPage
+                  }, null, 8, ["page", "total", "disabled"]))
                 : _createCommentVNode("", true)
             ]))
           : (activeTab.value === 'qb')
@@ -4068,7 +4562,7 @@ return (_ctx, _cache) => {
                   (rows.value.length)
                     ? (_openBlock(), _createElementBlock("div", {
                         key: 1,
-                        class: _normalizeClass(["selection-bar management-selection-row", { 'has-selection': selectedKeys.value.length > 0 }])
+                        class: _normalizeClass(["selection-bar management-selection-row", { 'has-selection': selectedKeys.value.length > 0, 'has-pagination': total.value > cardPageSize }])
                       }, [
                         _createElementVNode("span", null, "已选 " + _toDisplayString(selectedKeys.value.length) + " 项", 1),
                         _createVNode(_component_VBtn, {
@@ -4077,7 +4571,7 @@ return (_ctx, _cache) => {
                           onClick: selectAllVisible
                         }, {
                           default: _withCtx(() => [...(_cache[46] || (_cache[46] = [
-                            _createTextVNode("全选当前", -1)
+                            _createTextVNode("全选本页", -1)
                           ]))]),
                           _: 1
                         }),
@@ -4113,7 +4607,18 @@ return (_ctx, _cache) => {
                             ]),
                             _: 1
                           })
-                        ])
+                        ]),
+                        (total.value > cardPageSize)
+                          ? (_openBlock(), _createBlock(CardPagination, {
+                              key: 0,
+                              class: "toolbar-pagination",
+                              page: cardPage.value,
+                              "page-size": cardPageSize,
+                              total: total.value,
+                              disabled: loading.value || Boolean(batchAction.value) || Boolean(itemBusyKey.value),
+                              onChange: changeCardPage
+                            }, null, 8, ["page", "total", "disabled"]))
+                          : _createCommentVNode("", true)
                       ], 2))
                     : _createCommentVNode("", true)
                 ]),
@@ -4126,11 +4631,13 @@ return (_ctx, _cache) => {
                           mode: "qb",
                           selected: selectedKeys.value.includes(itemKey(item)),
                           busy: itemBusyKey.value === itemKey(item),
+                          "analysis-task": analysisTask.value,
+                          onAnalyze: runAnalysis,
                           onToggle: toggleSelected,
                           onRefresh: refreshItem,
                           onEdit: openIdentify,
                           onMarkUnidentified: markUnidentified
-                        }, null, 8, ["item", "selected", "busy"]))
+                        }, null, 8, ["item", "selected", "busy", "analysis-task"]))
                       }), 128))
                     ]))
                   : (!loading.value)
@@ -4146,6 +4653,16 @@ return (_ctx, _cache) => {
                       indeterminate: "",
                       color: "primary"
                     }))
+                  : _createCommentVNode("", true),
+                (total.value > cardPageSize)
+                  ? (_openBlock(), _createBlock(CardPagination, {
+                      key: 3,
+                      page: cardPage.value,
+                      "page-size": cardPageSize,
+                      total: total.value,
+                      disabled: loading.value || Boolean(batchAction.value) || Boolean(itemBusyKey.value),
+                      onChange: changeCardPage
+                    }, null, 8, ["page", "total", "disabled"]))
                   : _createCommentVNode("", true)
               ]))
             : (activeTab.value === 'files')
@@ -4473,6 +4990,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const AppPage = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-1f4479b3"]]);
+const AppPage = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-f4765c3a"]]);
 
 export { AppPage as default };

@@ -14,6 +14,7 @@ from .database import SQLiteStore, utc_now
 from .domain import can_transition
 from .inventory import LocalInventoryChecker, inventory_title_for_tmdb_folder
 from .layout import LibraryLayout
+from .realtime_sources import REALTIME_SOURCE_REQUIRED, restore_realtime_source
 
 
 class MediaActionError(RuntimeError):
@@ -70,12 +71,22 @@ class MediaActionService:
         store: SQLiteStore,
         library_layout: Optional[LibraryLayout] = None,
         upload: Any = None,
+        logger: Any = None,
     ):
         self.store = store
         self.library_layout = library_layout
         self.upload = upload
+        self.logger = logger
 
     def execute(self, action: object, media_ids: Iterable[object]) -> Dict[str, Any]:
+        try:
+            return self._execute(action, media_ids)
+        finally:
+            close = getattr(type(self.upload), "close", None)
+            if close is not None:
+                close(self.upload)
+
+    def _execute(self, action: object, media_ids: Iterable[object]) -> Dict[str, Any]:
         normalized_action = str(action or "").strip().casefold()
         if normalized_action not in self.ACTIONS:
             raise MediaActionError(f"不支持的媒体操作：{normalized_action or '<empty>'}")
@@ -118,7 +129,7 @@ class MediaActionService:
         if action == "import":
             if self.upload is not None:
                 prepared = self._import(item, finalize=False)
-                if prepared.get("state") == "imported":
+                if prepared.get("state") in {"imported", "existing"}:
                     return prepared
                 try:
                     self.upload(media_id, prepared.get("upload_mappings") or [])
@@ -133,12 +144,26 @@ class MediaActionService:
                 self.finalize_monitored_import(media_id)
                 return {**prepared, "state": "imported", "message": "硬链接与 CD2 上传已完成"}
             return self._import(item)
-        mappings = self._mappings(item, allow_source_only=action == "delete_source")
-        if action == "delete_source":
-            return self._delete_source(item, mappings)
-        if action == "delete_hardlinks":
-            return self._delete_hardlinks(item, mappings)
-        return self._delete_both(item, mappings)
+        with self.store.torrent_lifecycle_lock(item.get("downloader_id"), item.get("info_hash")):
+            item = self.store.get_media_item(media_id)
+            if not item:
+                raise MediaActionError("媒体记录不存在")
+            mappings = []
+            try:
+                mappings = self._mappings(item, allow_source_only=action == "delete_source")
+                self.store.audit_media_cleanup(item, action, mappings, {}, state="started")
+                if action == "delete_source":
+                    return self._delete_source(item, mappings)
+                if action == "delete_hardlinks":
+                    result = self._delete_hardlinks(item, mappings)
+                    self.store.audit_media_cleanup(item, action, mappings, result, state="succeeded")
+                    return result
+                return self._delete_both(item, mappings)
+            except Exception as error:
+                self.store.audit_media_cleanup(
+                    item, action, mappings, {"error": str(error)}, state="failed"
+                )
+                raise
 
     def prepare_monitored_import(self, media_id: object) -> Dict[str, Any]:
         item = self.store.get_media_item(media_id)
@@ -168,6 +193,9 @@ class MediaActionService:
             "updated_at": utc_now(),
         })
         self.store.upsert_media_item(completed)
+        analysis = getattr(self.store, "media_analysis", None)
+        if analysis is not None:
+            analysis.commit(str(media_id))
         return {"message": "CD2 秒传监控完成", "state": "imported"}
 
     def rollback_monitored_import(
@@ -187,6 +215,9 @@ class MediaActionService:
             ((item.get("details") or {}).get("import_result") or {}).get("operation_id")
             or ""
         )
+        analysis = getattr(self.store, "media_analysis", None)
+        if analysis is not None:
+            analysis.rollback(str(media_id), operation_id or None)
         deleted = 0
         missing = 0
         for mapping in updated:
@@ -266,6 +297,73 @@ class MediaActionService:
         self.store.upsert_media_item(updated)
         return {"message": "已转为待入库", "state": "pending"}
 
+    def _clear_resolved_edition_conflicts(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        details = item.get("details") or {}
+        plan = details.get("inventory_plan") or {}
+        expected = plan.get("expected_files") or []
+        if (
+            item.get("media_type") != "movie"
+            or not details.get("multi_version_parent_id")
+            or plan.get("total_files") != 1
+            or len(expected) != 1
+            or not plan.get("plan_errors")
+        ):
+            return item
+
+        def target_name(row):
+            target = str(row.get("new_rel") or row.get("relative_path") or "")
+            return (
+                PurePosixPath(target.replace("\\", "/"))
+                .with_suffix(".strm").as_posix().casefold() if target else ""
+            )
+
+        target = target_name(expected[0])
+        mappings = self.store.list_file_mappings(
+            item.get("downloader_id"), item.get("info_hash"), media_id=item["id"],
+        )
+        if not target or len(mappings) != 1 or target_name(mappings[0]) != target:
+            return item
+        for sibling in self.store.list_media_for_torrent(
+            item.get("downloader_id"), item.get("info_hash")
+        ):
+            if sibling.get("id") == item["id"] or sibling.get("category") != item.get("category"):
+                continue
+            sibling_plan = (sibling.get("details") or {}).get("inventory_plan") or {}
+            if any(target_name(row) == target for row in sibling_plan.get("expected_files") or []):
+                return item
+
+        # Older split cards kept duplicate errors from their original multi-file plan.
+        def resolved_duplicate(error):
+            reason = str(error.get("reason") or "") if isinstance(error, dict) else ""
+            return reason.startswith((
+                "多个源文件生成了相同目标路径",
+                "同任务的不同文件生成相同目标",
+            ))
+
+        errors = [error for error in plan["plan_errors"] if not resolved_duplicate(error)]
+        if errors == plan["plan_errors"]:
+            return item
+        updated = copy.deepcopy(item)
+        details = updated["details"]
+        details["inventory_plan"]["plan_errors"] = errors
+        inventory = details.get("inventory")
+        if isinstance(inventory, dict):
+            inventory["plan_errors"] = [
+                error for error in inventory.get("plan_errors") or []
+                if not resolved_duplicate(error)
+            ]
+        if not errors and (
+            item.get("failure_code") == "naming_conflict"
+            or (
+                item.get("failure_code") == "pending_import_failed"
+                and item.get("failure_message") == "文件命名计划存在错误，请修正后重新识别再入库"
+            )
+        ):
+            updated.update(failure_code="", failure_message="")
+        updated["updated_at"] = utc_now()
+        self.store.upsert_media_item(updated)
+        return updated
+
     def _import(self, item: Dict[str, Any], *, finalize: bool = True) -> Dict[str, Any]:
         original_state = str(item.get("state") or "")
         if original_state == "imported":
@@ -278,6 +376,58 @@ class MediaActionService:
             raise MediaActionError(f"状态 {original_state or '<empty>'} 不能入库")
         if not can_transition(original_state, "importing"):
             raise MediaActionError(f"不允许从 {original_state} 转为 importing")
+        item = self._clear_resolved_edition_conflicts(item)
+        plan = (item.get("details") or {}).get("inventory_plan") or {}
+        if plan.get("plan_errors"):
+            raise MediaActionError("文件命名计划存在错误，请修正后重新识别再入库")
+        if (item.get("details") or {}).get("multi_version_parent_id"):
+            target_names = {
+                PurePosixPath(
+                    str(row.get("new_rel") or row.get("relative_path"))
+                    .replace("\\", "/")
+                ).with_suffix(".strm").as_posix().casefold()
+                for row in plan.get("expected_files") or []
+                if row.get("new_rel") or row.get("relative_path")
+            }
+            for sibling in self.store.list_media_for_torrent(
+                item.get("downloader_id"), item.get("info_hash")
+            ):
+                if sibling.get("id") == item.get("id"):
+                    continue
+                if sibling.get("category") != item.get("category"):
+                    continue
+                sibling_plan = (
+                    (sibling.get("details") or {}).get("inventory_plan") or {}
+                )
+                for row in sibling_plan.get("expected_files") or []:
+                    target = str(
+                        row.get("new_rel") or row.get("relative_path") or ""
+                    ).replace("\\", "/")
+                    if target and (
+                        PurePosixPath(target).with_suffix(".strm")
+                        .as_posix().casefold() in target_names
+                    ):
+                        raise MediaActionError(
+                            "同任务的不同文件生成了相同目标，请完善 MP 自定义识别词后刷新卡片"
+                        )
+        if self.library_layout is not None:
+            checked = MediaInventoryRefreshService(
+                self.store, self.library_layout
+            ).refresh_before_import(item["id"])
+            item = checked["item"]
+            if self.logger is not None:
+                self.logger.info(
+                    f"RSS一条龙：入库前库存复查：媒体={item.get('title') or item['id']}，"
+                    f"总文件={checked['total_files']}，已存在={checked['exists_count']}，"
+                    f"待处理={checked['missing_count']}"
+                )
+            if checked["inventory_state"] == "exists":
+                return {
+                    "message": "库存已完整，已移至已存在，无需上传",
+                    "state": "existing", "created": 0, "reused": 0,
+                    "skipped": checked["exists_count"],
+                    "created_mappings": [], "upload_mappings": [],
+                }
         self._require_realtime_source(item)
 
         mappings = self._mappings(item)
@@ -287,7 +437,11 @@ class MediaActionService:
         if not missing and finalize:
             raise MediaActionError("所有文件均已存在于库存，无需创建硬链接")
 
+        operation_id = uuid.uuid4().hex
         working = copy.deepcopy(item)
+        working.setdefault("details", {})["import_result"] = {
+            "state": "preparing", "operation_id": operation_id, "started_at": utc_now(),
+        }
         working.update({
             "state": "importing",
             "failure_code": "",
@@ -297,12 +451,14 @@ class MediaActionService:
         self.store.upsert_media_item(working)
 
         created: List[Path] = []
-        operation_id = uuid.uuid4().hex
         updated_mappings = copy.deepcopy(mappings)
         created_count = 0
         reused_count = 0
         skipped_count = 0
         try:
+            analysis = getattr(self.store, "media_analysis", None)
+            if analysis is not None:
+                analysis.prepare_import(str(item["id"]), updated_mappings, operation_id)
             for mapping in updated_mappings:
                 if mapping.get("inventory_exists"):
                     mapping["state"] = "existing"
@@ -342,6 +498,9 @@ class MediaActionService:
                     "details": details,
                 })
         except Exception as error:
+            analysis = getattr(self.store, "media_analysis", None)
+            if analysis is not None:
+                analysis.rollback(str(item["id"]), operation_id)
             for target in reversed(created):
                 try:
                     target.unlink(missing_ok=True)
@@ -379,6 +538,10 @@ class MediaActionService:
             "updated_at": utc_now(),
         })
         self.store.upsert_media_item(completed)
+        if finalize:
+            analysis = getattr(self.store, "media_analysis", None)
+            if analysis is not None:
+                analysis.commit(str(item["id"]))
         return {
             "message": (
                 f"{'入库完成' if finalize else '硬链接已创建，等待 CD2'}："
@@ -403,8 +566,11 @@ class MediaActionService:
             ],
         }
 
-    @staticmethod
-    def _require_realtime_source(item: Dict[str, Any]) -> None:
+    def _require_realtime_source(self, item: Dict[str, Any]) -> None:
+        try:
+            restore_realtime_source(self.store, item)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise MediaActionError(f"实时硬链接记录核验失败：{error}") from error
         details = item.get("details") or {}
         control = details.get("import_control") or {}
         if not bool(control.get("realtime_hardlink_enabled")):
@@ -415,9 +581,7 @@ class MediaActionService:
             str(realtime.get("state") or "") != "linked"
             or str(source_identity.get("kind") or "") != "realtime_hardlink"
         ):
-            raise MediaActionError(
-                "实时硬链接尚未成功，不能使用 qB 下载原文件入库"
-            )
+            raise MediaActionError(REALTIME_SOURCE_REQUIRED)
 
     def _delete_source(
         self, item: Dict[str, Any], mappings: Sequence[Dict[str, Any]]
@@ -431,6 +595,10 @@ class MediaActionService:
                 preserved_paths=protected,
                 stop_roots=self._source_cleanup_roots(mappings),
             )
+            self.store.audit_media_cleanup(item, "delete_source", mappings, {
+                "deleted": deleted, "missing": missing, "preserved": preserved,
+                "directories_cleaned": cleaned,
+            }, state="succeeded")
             self.store.delete_media_item(item.get("id"))
         return {
             "message": (
@@ -521,7 +689,11 @@ class MediaActionService:
             ).strip()
             downloader_id = str(item.get("downloader_id") or "").strip()
             info_hash = str(item.get("info_hash") or "").strip().lower()
-            if task_id and downloader_id and info_hash:
+            siblings = [
+                row for row in self.store.list_media_for_torrent(downloader_id, info_hash)
+                if row.get("id") != item.get("id")
+            ]
+            if task_id and downloader_id and info_hash and not siblings:
                 inventory_verified = bool(mappings) and all(
                     bool(mapping.get("inventory_exists")) for mapping in mappings
                 )
@@ -546,6 +718,11 @@ class MediaActionService:
                         },
                     },
                 )
+            self.store.audit_media_cleanup(item, "delete_both", mappings, {
+                "hardlinks_deleted": links_deleted, "sources_deleted": sources_deleted,
+                "missing": links_missing + sources_missing, "preserved": preserved,
+                "shared_sources": shared_sources, "directories_cleaned": link_dirs + source_dirs,
+            }, state="succeeded")
             cleanup = self.store.delete_completed_media_workflow(item.get("id"))
         return {
             "message": (
@@ -568,7 +745,8 @@ class MediaActionService:
         self, item: Dict[str, Any], *, allow_source_only: bool = False
     ) -> List[Dict[str, Any]]:
         mappings = self.store.list_file_mappings(
-            item.get("downloader_id"), item.get("info_hash")
+            item.get("downloader_id"), item.get("info_hash"),
+            media_id=item.get("id"),
         )
         if not mappings and allow_source_only:
             mappings = self._saved_source_mappings(item)
@@ -925,25 +1103,35 @@ class MediaActionService:
 
 
 class MediaInventoryRefreshService:
-    """Recheck imported inventory from saved mappings without re-identifying media."""
+    """Recheck inventory from saved mappings without re-identifying media."""
 
     def __init__(self, store: SQLiteStore, library_layout: LibraryLayout):
         self.store = store
         self.library_layout = library_layout
 
     def refresh(self, media_id: object) -> Dict[str, Any]:
+        return self._refresh(media_id, before_import=False)
+
+    def refresh_before_import(self, media_id: object) -> Dict[str, Any]:
+        return self._refresh(media_id, before_import=True)
+
+    def _refresh(self, media_id: object, *, before_import: bool) -> Dict[str, Any]:
         identity = str(media_id or "").strip()
         item = self.store.get_media_item(identity)
         if not item:
             raise MediaActionError("媒体记录不存在")
-        if str(item.get("state") or "") != "imported":
+        state = str(item.get("state") or "")
+        if before_import and state not in {"identified", "pending", "rolled_back"}:
+            raise MediaActionError("只有尚未入库的项目可以执行入库前库存复查")
+        if not before_import and state != "imported":
             raise MediaActionError("只有已入库项目可以只复查库存")
 
         mappings = self.store.list_file_mappings(
-            item.get("downloader_id"), item.get("info_hash")
+            item.get("downloader_id"), item.get("info_hash"),
+            media_id=item.get("id"),
         )
         if not mappings:
-            raise MediaActionError("没有持久化的文件映射，无法复查已入库库存")
+            raise MediaActionError("没有持久化的文件映射，无法复查库存")
         category = self.library_layout.canonical_category(item.get("category") or "")
         inventory_base = self.library_layout.inventory_base(category)
         if not inventory_base:
@@ -954,8 +1142,15 @@ class MediaInventoryRefreshService:
         for mapping in mappings:
             new_rel = str(mapping.get("new_rel") or "").strip().replace("\\", "/")
             if not new_rel:
+                if before_import:
+                    raise MediaActionError("入库前库存复查失败：文件映射缺少目标相对路径")
                 continue
             pure_new_rel = PurePosixPath(new_rel)
+            if before_import and (
+                pure_new_rel.is_absolute() or ".." in pure_new_rel.parts
+                or len(pure_new_rel.parts) < 2
+            ):
+                raise MediaActionError("入库前库存复查失败：目标相对路径无效")
             if not expected_directory and len(pure_new_rel.parts) > 1:
                 expected_directory = pure_new_rel.parts[0]
             expected_files.append({
@@ -991,11 +1186,26 @@ class MediaInventoryRefreshService:
             folder=folder,
             total_files=len(expected_files),
         )
+        if before_import:
+            results = inventory_details.get("files") or []
+            expected_indexes = [self._file_index(row.get("file_index")) for row in mappings]
+            actual_indexes = [self._file_index(row.get("file_index")) for row in results]
+            if (
+                inventory_state not in {"exists", "partial", "missing"}
+                or inventory_details.get("scan_errors")
+                or inventory_details.get("plan_errors")
+                or len(set(expected_indexes)) != len(mappings)
+                or -1 in expected_indexes
+                or sorted(actual_indexes) != sorted(expected_indexes)
+                or any(row.get("status") not in {"exists", "missing"} for row in results)
+            ):
+                reason = inventory_details.get("reason") or "逐文件库存结果不完整或存在歧义"
+                raise MediaActionError(f"入库前库存复查失败：{reason}")
         inventory_details.update({
             "category": category,
             "group": self.library_layout.media_group(item.get("media_type") or ""),
             "layout_errors": list(self.library_layout.config_errors),
-            "refresh_mode": "saved_file_mappings",
+            "refresh_mode": "before_import" if before_import else "saved_file_mappings",
             "refreshed_at": utc_now(),
         })
 
@@ -1007,6 +1217,8 @@ class MediaInventoryRefreshService:
         for mapping in updated_mappings:
             result = results_by_index.get(self._file_index(mapping.get("file_index"))) or {}
             mapping["inventory_exists"] = bool(result.get("inventory_exists"))
+            if before_import:
+                mapping["state"] = "existing" if mapping["inventory_exists"] else "planned"
             mapping_details = dict(mapping.get("details") or {})
             mapping_details.update({
                 "inventory_status": str(result.get("status") or ""),
@@ -1023,17 +1235,26 @@ class MediaInventoryRefreshService:
         details = dict(updated_item.get("details") or {})
         details["inventory"] = inventory_details
         details["file_mappings"] = persisted_mappings
-        if inventory_title:
+        if inventory_title and not before_import:
             details["recognized_title"] = recognized_title
             details["inventory_title"] = inventory_title
             media_payload = details.get("media") or {}
             if isinstance(media_payload, dict):
                 details["media"] = {**media_payload, "title": inventory_title}
         updated_item.update({
-            "title": inventory_title or item.get("title") or "",
+            "title": (
+                item.get("title") or "" if before_import
+                else inventory_title or item.get("title") or ""
+            ),
             "details": details,
             "updated_at": utc_now(),
         })
+        if before_import and inventory_state == "exists":
+            updated_item.update(state="existing", failure_code="", failure_message="")
+            details["import_result"] = {
+                "state": "existing", "created_count": 0, "reused_count": 0,
+                "inventory_skipped_count": len(mappings), "completed_at": utc_now(),
+            }
         self.store.upsert_media_item(updated_item)
         return {
             "item": self.store.get_media_item(identity),

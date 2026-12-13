@@ -46,6 +46,9 @@ class FakeGateway:
         self.add_calls = []
         self.limit_calls = []
         self.sleeps = []
+        self.task_name = "Demo.Movie.2026"
+        self.name_calls = []
+        self.paused = []
 
     def qb_server(self, downloader):
         return object()
@@ -68,6 +71,16 @@ class FakeGateway:
     def set_upload_limit(self, server, info_hash, limit_kbps):
         self.limit_calls.append((info_hash, limit_kbps))
         return True
+
+    def get_torrent_name(self, server, info_hash):
+        return self.task_name
+
+    def rename_torrent_name(self, server, info_hash, name):
+        self.name_calls.append((info_hash, name))
+        self.task_name = name
+
+    def pause_torrent(self, server, info_hash):
+        self.paused.append(info_hash)
 
 
 class FakeRenamer:
@@ -177,6 +190,7 @@ class RssExecutionServiceTest(unittest.TestCase):
         self.assertEqual(gateway.add_calls[0]["category"], "电影")
         self.assertTrue(gateway.add_calls[0]["paused"])
         self.assertEqual(gateway.limit_calls, [("abc123", 512)])
+        self.assertEqual(gateway.name_calls, [])
         row = self.store.list_rss_history()["items"][0]
         self.assertEqual(row["status"], "queued")
         self.assertEqual(row["content_key"], "qb-main:abc123")
@@ -303,10 +317,13 @@ class RssExecutionServiceTest(unittest.TestCase):
                 history["payload"]["source_rename"]["final_files"][0]["name"],
                 "[演示电影].Demo.Movie-国配-特效.mkv",
             )
+            self.assertEqual(gateway.task_name, "[演示电影].Demo.Movie-国配-特效.mkv")
+            self.assertEqual(history["payload"]["source_rename"]["task_name"]["status"], "renamed")
             events.append("mp_recognition")
 
+        gateway = FakeGateway()
         result = self._run(
-            FakeGateway(),
+            gateway,
             renamer=OrderedRenamer(),
             label_service=Labels(),
             on_source_ready=source_ready,
@@ -327,10 +344,10 @@ class RssExecutionServiceTest(unittest.TestCase):
         self.assertEqual(result["qb_recognition_deferred"], 0)
 
     def test_mandarin_category_allowlist_is_exact(self):
-        for category in ("", "外语电影", "动画电影", "未识别", "未分类"):
+        for category in ("外语电影", "动画电影"):
             with self.subTest(category=category):
                 self.assertTrue(rss_execute._allows_mandarin_category(category))
-        for category in ("华语电影", "国产剧", "欧美剧", "纪录片", "动漫"):
+        for category in ("", "未识别", "未分类", "华语电影", "国产剧", "欧美剧", "纪录片", "动漫"):
             with self.subTest(category=category):
                 self.assertFalse(rss_execute._allows_mandarin_category(category))
 
@@ -418,23 +435,27 @@ class RssExecutionServiceTest(unittest.TestCase):
 
         labels = Labels()
         renamer = FakeRenamer()
-        result = self._run(
-            FakeGateway(),
-            renamer=renamer,
-            label_service=labels,
-            media_category_resolver=lambda _title: "",
-            recognize_cn=True,
-        )
-
-        self.assertEqual(result["queued"], 1)
-        self.assertTrue(labels.kwargs["recognize_cn"])
-        self.assertEqual(len(renamer.calls), 1)
-        self.assertFalse(any(call[2].get("add_cn") for call in renamer.calls))
-        history = self.store.list_rss_history()["items"][0]
-        site_labels = history["payload"]["site_labels"]
-        self.assertTrue(site_labels["mandarin"])
-        self.assertTrue(site_labels["mandarin_pending"])
-        self.assertFalse(site_labels["mandarin_applied"])
+        for category in ("", "未识别", "未分类"):
+            with self.subTest(category=category):
+                self.store = database.SQLiteStore(Path(self.tempdir.name) / (category + "pending.db"))
+                self.store.initialize()
+                renamer = FakeRenamer()
+                result = self._run(
+                    FakeGateway(),
+                    renamer=renamer,
+                    label_service=labels,
+                    media_category_resolver=lambda _title: category,
+                    recognize_cn=True,
+                )
+                self.assertEqual(result["queued"], 1)
+                self.assertTrue(labels.kwargs["recognize_cn"])
+                self.assertEqual(len(renamer.calls), 1)
+                self.assertFalse(any(call[2].get("add_cn") for call in renamer.calls))
+                history = self.store.list_rss_history()["items"][0]
+                site_labels = history["payload"]["site_labels"]
+                self.assertTrue(site_labels["mandarin"])
+                self.assertTrue(site_labels["mandarin_pending"])
+                self.assertFalse(site_labels["mandarin_applied"])
 
     def test_failed_source_rename_defers_initial_qb_card(self):
         callbacks = []
@@ -447,6 +468,37 @@ class RssExecutionServiceTest(unittest.TestCase):
 
         self.assertEqual(callbacks, [])
         self.assertEqual(result["qb_recognition_deferred"], 1)
+
+    def test_task_name_readback_failure_pauses_and_defers_recognition(self):
+        class RejectedNameGateway(FakeGateway):
+            def rename_torrent_name(self, server, info_hash, name):
+                self.name_calls.append((info_hash, name))
+
+        gateway = RejectedNameGateway()
+        callbacks = []
+        result = self._run(
+            gateway, renamer=FakeRenamer(), rename_enabled=True,
+            on_source_ready=lambda *_args: callbacks.append(True),
+        )
+        self.assertEqual(result["queued_warning"], 1)
+        self.assertEqual(result["qb_recognition_deferred"], 1)
+        self.assertEqual(callbacks, [])
+        self.assertEqual(gateway.paused, ["abc123"])
+        history = self.store.latest_rss_history_for_torrent("qb-main", "abc123")
+        self.assertEqual(history["payload"]["source_rename"]["task_name"]["status"], "failed")
+
+    def test_native_gateway_uses_qb_name_parameter_and_validates_readback(self):
+        from unittest.mock import Mock
+        server = Mock()
+        rss_execute.MoviePilotRssGateway.rename_torrent_name(server, "abc", "New.mkv")
+        server.qbc.torrents_rename.assert_called_once_with(
+            torrent_hash="abc", new_torrent_name="New.mkv",
+        )
+        server.get_torrents.return_value = ([{"hash": "abc", "name": "New.mkv"}], False)
+        self.assertEqual(rss_execute.MoviePilotRssGateway.get_torrent_name(server, "abc"), "New.mkv")
+        server.get_torrents.return_value = ([], False)
+        with self.assertRaises(rss_execute.RssExecutionError):
+            rss_execute.MoviePilotRssGateway.get_torrent_name(server, "abc")
 
 
 class SiteLabelParsingTest(unittest.TestCase):

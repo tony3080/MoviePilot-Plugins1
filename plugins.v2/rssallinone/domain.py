@@ -30,6 +30,7 @@ class WatchState(str, Enum):
     WATCHING = "watching"
     WAITING_LIBRARY = "waiting_library"
     ROLLING_BACK = "rolling_back"
+    RETRY_WAIT = "retry_wait"
     DONE = "done"
     ROLLED_BACK = "rolled_back"
     RISK_CONTROL = "risk_control"
@@ -59,6 +60,7 @@ MEDIA_TRANSITIONS: Dict[MediaState, FrozenSet[MediaState]] = {
     }),
     MediaState.PENDING: frozenset({
         MediaState.IDENTIFIED,
+        MediaState.EXISTING,
         MediaState.IMPORTING,
     }),
     MediaState.IMPORTING: frozenset({
@@ -70,6 +72,7 @@ MEDIA_TRANSITIONS: Dict[MediaState, FrozenSet[MediaState]] = {
     MediaState.ROLLED_BACK: frozenset({
         MediaState.IDENTIFIED,
         MediaState.UNIDENTIFIED,
+        MediaState.EXISTING,
         MediaState.PENDING,
         MediaState.IMPORTING,
     }),

@@ -47,6 +47,28 @@ class MediaActionServiceTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
+    def test_movie_with_colliding_editions_cannot_import_partial_plan(self):
+        source = self.root / "Extended.mkv"
+        source.write_bytes(b"movie")
+        target = self.root / "library" / "Movie.mkv"
+        self.add_item("editions", [{
+            "source_relative_path": source.name,
+            "source": source,
+            "target": target,
+            "new_rel": "Movie/Movie.mkv",
+        }], media_type="movie")
+        item = self.store.get_media_item("editions")
+        item["details"]["inventory_plan"] = {
+            "total_files": 2,
+            "plan_errors": [{"source_name": "Theatrical.mkv", "reason": "重复目标"}],
+        }
+        self.store.upsert_media_item(item)
+        result = self.service.execute("import", ["editions"])
+        self.assertFalse(result["success"])
+        self.assertIn("文件命名计划存在错误", result["results"][0]["message"])
+        self.assertFalse(target.exists())
+        self.assertEqual(self.store.get_media_item("editions")["state"], "identified")
+
     def add_item(
         self,
         media_id: str,
@@ -503,6 +525,47 @@ class MediaActionServiceTest(unittest.TestCase):
             self.store.find_rss_source_keys("task-a", ["source-cleanup"]),
             {"source-cleanup"},
         )
+        self.assertIsNotNone(self.store.get_torrent_cleanup("qb-main", "hash-cleanup"))
+
+    def test_failed_cleanup_preserves_card_and_does_not_mark_torrent_cleaned(self):
+        source = self.root / "Movie.mkv"
+        source.write_bytes(b"movie")
+        self.add_item("failed-delete", [{
+            "source_relative_path": source.name, "source": source,
+            "target": self.root / "links" / source.name, "new_rel": "Movie/Movie.mkv",
+        }])
+        with mock.patch.object(self.service, "_unlink_sources", side_effect=OSError("read-only")):
+            result = self.service.execute("delete_source", ["failed-delete"])
+        self.assertFalse(result["success"])
+        self.assertTrue(source.exists())
+        self.assertIsNotNone(self.store.get_media_item("failed-delete"))
+        self.assertIsNone(self.store.get_torrent_cleanup("qb-main", "failed-delete"))
+        with self.store.connection() as connection:
+            events = connection.execute("SELECT action, details_json FROM audit_log ORDER BY id").fetchall()
+        self.assertEqual([row["action"] for row in events], ["media_cleanup_started", "media_cleanup_failed"])
+        self.assertIn("read-only", events[-1]["details_json"])
+
+    def test_deleting_one_edition_does_not_mark_whole_torrent_cleaned(self):
+        for index in range(2):
+            source = self.root / f"Edition{index}.mkv"
+            source.write_bytes(b"edition")
+            self.add_item(f"edition-{index}", [{
+                "source_relative_path": source.name, "source": source,
+                "target": self.root / "links" / source.name,
+                "new_rel": f"Movie/{source.name}",
+            }])
+            with self.store.write_connection() as connection:
+                connection.execute("UPDATE media_items SET info_hash = 'editions' WHERE id = ?",
+                                   (f"edition-{index}",))
+                connection.execute("UPDATE file_mappings SET info_hash = 'editions', file_index = ? WHERE media_id = ?",
+                                   (index, f"edition-{index}"))
+        result = self.service.execute("delete_source", ["edition-0"])
+        self.assertTrue(result["success"], result)
+        self.assertIsNone(self.store.get_torrent_cleanup("qb-main", "editions"))
+        self.assertIsNotNone(self.store.get_media_item("edition-1"))
+        result = self.service.execute("delete_source", ["edition-1"])
+        self.assertTrue(result["success"], result)
+        self.assertIsNotNone(self.store.get_torrent_cleanup("qb-main", "editions"))
 
     def test_delete_tv_hardlinks_cleans_empty_season_and_show_directories(self) -> None:
         source_root = self.root / "downloads"
@@ -885,6 +948,126 @@ class MediaActionServiceTest(unittest.TestCase):
         mappings = self.store.list_file_mappings("qb-main", "hash-refresh")
         self.assertTrue(mappings[0]["inventory_exists"])
         self.assertFalse(mappings[1]["inventory_exists"])
+
+    def stale_inventory_card(self, media_id="stale", total=29, saved_exists=5, actual_exists=10):
+        library_root = self.root / "inventory"
+        category_root = library_root / "国产剧"
+        category_root.mkdir(parents=True, exist_ok=True)
+        folder = "测试剧 (2026) - {tmdbid=42}"
+        mappings = []
+        for index in range(total):
+            source = self.root / "source" / f"E{index + 1:02d}.mkv"
+            source.parent.mkdir(exist_ok=True)
+            source.write_bytes(f"episode-{index}".encode())
+            relative = f"{folder}/Season 1/测试剧 - S01E{index + 1:02d} - 2160p.mkv"
+            inventory = category_root / PurePosixPath(relative).with_suffix(".strm")
+            if index < actual_exists:
+                inventory.parent.mkdir(parents=True, exist_ok=True)
+                inventory.write_text("cloud://episode", encoding="utf-8")
+            mappings.append({
+                "source_relative_path": source.name, "source": source,
+                "target": self.root / "links" / relative, "new_rel": relative,
+                "inventory_path": inventory, "inventory_exists": index < saved_exists,
+                "details": {"remote_upload": {"status": "completed", "sha1": "saved"}},
+            })
+        self.add_item(media_id, mappings, state="pending")
+        item = self.store.get_media_item(media_id)
+        item["details"].update({
+            "manual_override": {"season": 1, "category": "国产剧"},
+            "rss_source": {"task_name": "test-task"},
+        })
+        self.store.upsert_media_item(item)
+        return layout.LibraryLayout(str(library_root), []), mappings
+
+    def test_import_rechecks_twenty_nine_episodes_and_only_links_latest_nineteen(self):
+        library_layout, files = self.stale_inventory_card()
+        for file in files[5:]:
+            source, stat, key = database.file_identity(file["source"])
+            self.store.save_file_sha1(key, "saved-sha1", str(source), stat.st_size)
+        with self.store.connection() as connection:
+            hashes_before = [tuple(row) for row in connection.execute("SELECT * FROM file_hashes")]
+        notify = mock.Mock()
+        self.store.on_media_files_changed = notify
+        logger = mock.Mock()
+
+        result = media_actions.MediaActionService(
+            self.store, library_layout, logger=logger
+        ).prepare_monitored_import("stale")
+
+        self.assertEqual((result["created"], result["skipped"]), (19, 10))
+        self.assertEqual([row["file_index"] for row in result["upload_mappings"]], list(range(10, 29)))
+        self.assertFalse(any(file["target"].exists() for file in files[:10]))
+        self.assertTrue(all(os.path.samefile(file["source"], file["target"]) for file in files[10:]))
+        item = self.store.get_media_item("stale")
+        self.assertEqual(item["details"]["inventory"]["exists_count"], 10)
+        self.assertEqual(item["details"]["manual_override"], {"season": 1, "category": "国产剧"})
+        self.assertEqual(item["details"]["rss_source"]["task_name"], "test-task")
+        self.assertTrue(all(row["details"]["remote_upload"]["sha1"] == "saved"
+                            for row in self.store.list_file_mappings("qb-main", "stale")))
+        with self.store.connection() as connection:
+            self.assertEqual(hashes_before, [tuple(row) for row in connection.execute("SELECT * FROM file_hashes")])
+        notify.assert_not_called()
+        logger.info.assert_called_once()
+
+    def test_complete_inventory_moves_to_existing_without_upload_or_source_access(self):
+        library_layout, files = self.stale_inventory_card(total=2, saved_exists=0, actual_exists=2)
+        for file in files:
+            file["source"].unlink()
+        send = mock.Mock()
+        result = media_actions.MediaActionService(
+            self.store, library_layout, upload=send
+        ).execute("import", ["stale"])
+        self.assertTrue(result["success"], result)
+        self.assertEqual(result["results"][0]["state"], "existing")
+        self.assertEqual(self.store.get_media_item("stale")["state"], "existing")
+        send.assert_not_called()
+        self.assertFalse(any(file["target"].exists() for file in files))
+
+    def test_preimport_inventory_failure_preserves_old_flags_and_creates_no_links(self):
+        library_layout, files = self.stale_inventory_card(total=2, saved_exists=1, actual_exists=1)
+        for failure in ("unavailable", "scan_errors", "ambiguous_file", "incomplete"):
+            with self.subTest(failure=failure):
+                mappings_before = self.store.list_file_mappings("qb-main", "stale")
+                item_before = self.store.get_media_item("stale")
+                original = media_actions.LocalInventoryChecker.check_root
+
+                def check(checker, *args, **kwargs):
+                    state, details = original(checker, *args, **kwargs)
+                    if failure == "unavailable":
+                        return "unavailable", {**details, "reason": "mount unavailable"}
+                    if failure == "scan_errors":
+                        details["scan_errors"] = ["permission denied"]
+                    elif failure == "ambiguous_file":
+                        details["files"][1]["status"] = "ambiguous"
+                    else:
+                        details["files"].pop()
+                    return state, details
+
+                with mock.patch.object(media_actions.LocalInventoryChecker, "check_root", check):
+                    with self.assertRaisesRegex(media_actions.MediaActionError, "入库前库存复查失败"):
+                        media_actions.MediaActionService(
+                            self.store, library_layout
+                        ).prepare_monitored_import("stale")
+                self.assertEqual(self.store.list_file_mappings("qb-main", "stale"), mappings_before)
+                self.assertEqual(self.store.get_media_item("stale"), item_before)
+                self.assertFalse(any(file["target"].exists() for file in files))
+
+    def test_preimport_recheck_detects_inventory_removed_after_download(self):
+        library_layout, files = self.stale_inventory_card(total=2, saved_exists=2, actual_exists=0)
+        result = media_actions.MediaActionService(
+            self.store, library_layout
+        ).prepare_monitored_import("stale")
+        self.assertEqual((result["created"], result["skipped"]), (2, 0))
+        self.assertTrue(all(file["target"].exists() for file in files))
+
+    def test_preimport_offline_category_does_not_become_missing_inventory(self):
+        library_layout, files = self.stale_inventory_card(total=2, saved_exists=0, actual_exists=0)
+        (self.root / "inventory" / "国产剧").rmdir()
+        with self.assertRaisesRegex(media_actions.MediaActionError, "入库前库存复查失败"):
+            media_actions.MediaActionService(
+                self.store, library_layout
+            ).prepare_monitored_import("stale")
+        self.assertFalse(any(file["target"].exists() for file in files))
 
 
 if __name__ == "__main__":

@@ -53,6 +53,42 @@ class TaskControlsTest(unittest.TestCase):
         self.store = database.SQLiteStore(Path(self.directory.name) / "state.db")
         self.store.initialize()
 
+    def test_task_name_failure_blocks_scheduled_download_until_confirmed(self):
+        self.store.replace_rss_tasks([{
+            "id": "rss", "name": "RSS", "enabled": True,
+            "config": {"qb_downloader": "qb-main", "qb_category": "movies"},
+        }])
+        history = {"payload": {"source_rename": {"task_name": {
+            "status": "failed", "name": "New.Movie.mkv",
+        }}}}
+        with plugin_host(self.store) as plugin:
+            plugin._rss_enabled = True
+            gateway = sys.modules[type(plugin).__module__].MoviePilotQbGateway
+            torrent = {"hash": "hash", "category": "movies", "state": "pausedDL",
+                       "progress": 0.1, "title": "Old.Movie.mkv"}
+            with mock.patch.object(gateway, "list_torrents", return_value=[torrent]), \
+                 mock.patch.object(gateway, "resume_torrents", return_value=True) as resume, \
+                 mock.patch.object(self.store, "latest_rss_history_for_torrent", return_value=history):
+                plugin._scheduled_rss_start("rss")
+                resume.assert_not_called()
+                torrent["title"] = "New.Movie.mkv"
+                plugin._scheduled_rss_start("rss")
+                resume.assert_called_once_with("qb-main", ["hash"])
+
+    def test_task_name_failure_blocks_refresh_before_recognition(self):
+        history = {"payload": {"source_rename": {"task_name": {
+            "status": "failed", "name": "New.Movie.mkv",
+        }}}}
+        with mock.patch.object(self.store, "latest_rss_history_for_torrent", return_value=history):
+            service = qb_sync.QbSyncService(self.store, gateway=mock.Mock())
+            with self.assertRaisesRegex(RuntimeError, "任务名尚未同步"):
+                service._sync_one(
+                    downloader=types.SimpleNamespace(name="qb-main"),
+                    raw={"hash": "hash", "name": "Old.Movie.mkv"},
+                    force_recognition=True,
+                )
+            service.gateway.recognize.assert_not_called()
+
     def task(self, identity, state, *, old=False, result=None, failed=0):
         self.store.create_background_task(identity, "rss_run", state=state)
         if state not in {"running", "queued"}:
@@ -94,6 +130,104 @@ class TaskControlsTest(unittest.TestCase):
             },
         })
         return self.store.get_media_item(identity)
+
+    def test_manual_analysis_task_runs_in_background_and_releases_operation_locks(self):
+        self.media()
+        self.store.replace_file_mappings("qb-main", "hash", [{
+            "media_id": "card", "file_index": 0, "current_source_path": "/media/source.mkv",
+            "new_rel": "Series/S01E01.mkv", "inventory_path": "/strm/Series/S01E01.strm",
+        }], media_id="card")
+        analysis = mock.Mock(enabled=True, intro_enabled=True)
+        analysis.reextract.return_value = {
+            "media_id": "card", "kind": "metadata", "total": 1,
+            "succeeded": 1, "failed": 0, "errors": [], "summary": {},
+        }
+        self.store.media_analysis = analysis
+        with plugin_host(self.store) as plugin:
+            module = sys.modules[type(plugin).__module__]
+            with mock.patch.object(module.threading, "Thread") as worker:
+                response = plugin.api_media_analysis_run({"media_id": "card", "kind": "metadata"})
+                self.assertTrue(response["success"], response)
+                self.assertFalse(plugin.api_media_analysis_run({"media_id": "card", "kind": "intro"})["success"])
+                worker.return_value.start.assert_called_once()
+                args = worker.call_args.kwargs
+                args["target"](**args["kwargs"])
+            task = self.store.get_background_task(response["task_id"])
+            self.assertEqual(task["state"], "succeeded")
+            self.assertEqual(task["succeeded"], 1)
+            analysis.reextract.assert_called_once()
+            for lock in (plugin._pending_import_lock, plugin._media_action_lock):
+                self.assertTrue(lock.acquire(blocking=False))
+                lock.release()
+
+    def test_manual_analysis_launch_and_worker_failure_leave_retry_possible(self):
+        self.media()
+        self.store.replace_file_mappings("qb-main", "hash", [{
+            "media_id": "card", "file_index": 0, "current_source_path": "/media/source.mkv",
+        }], media_id="card")
+        analysis = mock.Mock(enabled=True, intro_enabled=True)
+        self.store.media_analysis = analysis
+        with plugin_host(self.store) as plugin:
+            module = sys.modules[type(plugin).__module__]
+            with mock.patch.object(module.threading, "Thread") as worker:
+                worker.return_value.start.side_effect = RuntimeError("thread unavailable")
+                result = plugin.api_media_analysis_run({"media_id": "card", "kind": "metadata"})
+                self.assertFalse(result["success"])
+            for lock in (plugin._pending_import_lock, plugin._media_action_lock):
+                self.assertTrue(lock.acquire(blocking=False))
+                lock.release()
+            with mock.patch.object(module.threading, "Thread") as worker:
+                response = plugin.api_media_analysis_run({"media_id": "card", "kind": "metadata"})
+                analysis.reextract.side_effect = RuntimeError("probe unavailable")
+                args = worker.call_args.kwargs
+                args["target"](**args["kwargs"])
+            task = self.store.get_background_task(response["task_id"])
+            self.assertEqual(task["state"], "failed")
+            self.assertEqual(task["error_message"], "probe unavailable")
+            self.assertEqual(task["result"]["media_id"], "card")
+            for lock in (plugin._pending_import_lock, plugin._media_action_lock):
+                self.assertTrue(lock.acquire(blocking=False))
+                lock.release()
+
+    def test_manual_sha1_works_without_media_analysis_and_is_visible_in_overview(self):
+        self.media()
+        source = Path(self.directory.name) / "source.mkv"
+        source.write_bytes(b"manual hash")
+        self.store.replace_file_mappings("qb-main", "hash", [{
+            "media_id": "card", "file_index": 0, "current_source_path": str(source),
+        }], media_id="card")
+        self.store.media_analysis = None
+        with plugin_host(self.store) as plugin:
+            module = sys.modules[type(plugin).__module__]
+            with mock.patch.object(module.threading, "Thread") as worker:
+                response = plugin.api_media_analysis_run({"media_id": "card", "kind": "sha1"})
+                self.assertTrue(response["success"], response)
+                self.assertEqual(plugin.api_overview()["analysis_task"]["id"], response["task_id"])
+                self.assertFalse(plugin.api_media_analysis_run({"media_id": "card", "kind": "sha1"})["success"])
+                args = worker.call_args.kwargs
+                args["target"](**args["kwargs"])
+            task = self.store.get_background_task(response["task_id"])
+            self.assertEqual(task["state"], "succeeded")
+            self.assertEqual(task["result"]["kind"], "sha1")
+            self.assertEqual(task["succeeded"], 1)
+            self.assertEqual(self.store.list_media()["items"][0]["details"]["sha1_status"]["state"], "ready")
+            self.assertFalse(plugin._pending_import_lock.locked())
+            self.assertFalse(plugin._media_action_lock.locked())
+
+    def test_manual_sha1_refuses_active_import_and_missing_mapping(self):
+        self.media()
+        with plugin_host(self.store) as plugin:
+            response = plugin.api_media_analysis_run({"media_id": "card", "kind": "sha1"})
+            self.assertFalse(response["success"])
+            self.assertIn("映射", response["message"])
+            self.assertFalse(plugin._pending_import_lock.locked())
+            self.assertFalse(plugin._media_action_lock.locked())
+            self.media(state="importing")
+            response = plugin.api_media_analysis_run({"media_id": "card", "kind": "sha1"})
+            self.assertFalse(response["success"])
+            self.assertIn("入库", response["message"])
+            self.assertFalse(plugin._pending_import_lock.locked())
+            self.assertFalse(plugin._media_action_lock.locked())
 
     def snapshot(self, downloader="qb-main"):
         now = database.utc_now()

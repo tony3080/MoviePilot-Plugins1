@@ -134,18 +134,38 @@ class LocalFileManagerTest(unittest.TestCase):
             self.assertTrue(labels["mandarin_applied"])
 
     def test_manual_local_unclassified_mandarin_is_kept_pending(self) -> None:
+        for category in ("", "未识别", "未分类"):
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as directory:
+                result = self._recognize_with_manual_labels(Path(directory), category)
+                item = result["item"]
+                source = Path(item["source_path"])
+                self.assertNotIn("国配", source.name)
+                self.assertNotIn("国配", next(source.glob("*.mkv")).name)
+                labels = item["details"]["site_labels"]
+                self.assertTrue(labels["mandarin_pending"])
+                self.assertFalse(labels["mandarin_applied"])
+
+    def test_pending_site_checkbox_does_not_override_manually_corrected_domestic_category(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-
-            result = self._recognize_with_manual_labels(root, "")
-
-            item = result["item"]
-            source = Path(item["source_path"])
-            self.assertNotIn("国配", source.name)
-            self.assertNotIn("国配", next(source.glob("*.mkv")).name)
-            labels = item["details"]["site_labels"]
-            self.assertTrue(labels["mandarin_pending"])
-            self.assertFalse(labels["mandarin_applied"])
+            initial = self._recognize_with_manual_labels(root, "未识别")
+            store = database.SQLiteStore(root / "state.db")
+            store.initialize()
+            service = file_manager.LocalFileManagerService(
+                store, gateway=self._manual_label_gateway("华语电影"),
+            )
+            refreshed = service.recognize_entry(
+                initial["item"]["source_path"],
+                manual_override={"media_type": "movie", "tmdb_id": 42},
+                manual_labels={"mandarin": True, "effects": True, "mandarin_override": False},
+                refresh_media_id=initial["item"]["id"],
+            )["item"]
+            self.assertNotIn("国配", refreshed["source_path"])
+            labels = refreshed["details"]["site_labels"]
+            self.assertTrue(labels["mandarin"])
+            self.assertFalse(labels["mandarin_pending"])
+            self.assertTrue(labels["mandarin_skipped"])
+            self.assertFalse(labels["mandarin_manual_override"])
 
     def test_manual_local_pending_mandarin_applies_after_manual_recognition(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

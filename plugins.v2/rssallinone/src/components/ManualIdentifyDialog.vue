@@ -11,8 +11,10 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'save'])
 const form = reactive({
   media_type: 'tv', tmdb_id: '', season: 1, category: '',
-  mandarin: false, effects: false,
+  mandarin: false, effects: false, extended: false, directors_cut: false,
 })
+let initialMandarin = false
+let mandarinWasManual = false
 const open = computed({
   get: () => props.modelValue,
   set: value => emit('update:modelValue', value),
@@ -32,7 +34,11 @@ watch(() => [props.modelValue, props.item], ([visible]) => {
   form.category = override.category || ''
   const labels = props.item.details?.site_labels || props.item.details?.manual_labels || {}
   form.mandarin = Boolean(labels.mandarin)
+  initialMandarin = form.mandarin
+  mandarinWasManual = Boolean(labels.mandarin_manual_override)
   form.effects = Boolean(labels.effects)
+  form.extended = Boolean(labels.extended)
+  form.directors_cut = Boolean(labels.directors_cut)
 }, { immediate: true })
 
 function submit() {
@@ -48,7 +54,10 @@ function submit() {
       source: 'manual',
       manual_override: true,
       mandarin: Boolean(form.mandarin),
+      mandarin_override: mandarinWasManual || form.mandarin !== initialMandarin,
       effects: Boolean(form.effects),
+      extended: Boolean(form.extended),
+      directors_cut: Boolean(form.directors_cut),
     },
   })
 }
@@ -104,8 +113,10 @@ function submit() {
           <div class="manual-labels-options">
             <VCheckbox v-model="form.mandarin" label="国配" hide-details density="compact" />
             <VCheckbox v-model="form.effects" label="特效" hide-details density="compact" />
+            <VCheckbox v-model="form.extended" label="加长版" hide-details density="compact" />
+            <VCheckbox v-model="form.directors_cut" label="导剪版" hide-details density="compact" />
           </div>
-          <small>标签会写入文件名，并按“国配-特效-REMUX/版本”顺序插入。</small>
+          <small>标签会写入文件名，顺序为国配、特效、加长版、导剪版、REMUX、制作组。</small>
         </div>
       </VCardText>
       <VDivider />
@@ -137,7 +148,7 @@ function submit() {
 .automatic-category span { color: rgba(var(--v-theme-on-surface), .62); }
 .manual-labels { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 6px; }
 .manual-labels-title { color: rgba(var(--v-theme-on-surface), .62); font-size: .82rem; }
-.manual-labels-options { display: flex; gap: 18px; }
+.manual-labels-options { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .manual-labels small { color: rgba(var(--v-theme-on-surface), .56); font-size: .75rem; }
 .dialog-actions { justify-content: flex-end; padding: 12px 18px; }
 </style>

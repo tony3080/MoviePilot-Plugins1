@@ -537,6 +537,172 @@ class LocalInventoryCheckerTest(unittest.TestCase):
 
 
 class MoviePilotNamingPlanTest(unittest.TestCase):
+    def movie_modules(self, recommend_name, customizations=None):
+        customizations = customizations or {}
+
+        class Meta:
+            def __init__(self, path=None, title=None):
+                self.path = path or Path(title)
+                self.year = 1982
+                self.customization = customizations.get(
+                    Path(self.path).name, ""
+                )
+
+        config = types.ModuleType("app.core.config")
+        config.settings = types.SimpleNamespace(RMT_MEDIAEXT=[".mkv", ".mp4"])
+        metainfo = types.ModuleType("app.core.metainfo")
+        metainfo.MetaInfo = metainfo.MetaInfoPath = Meta
+        core = types.ModuleType("app.core")
+        core.metainfo = metainfo
+        filemanager = types.ModuleType("app.modules.filemanager")
+        filemanager.FileManagerModule = types.SimpleNamespace(
+            recommend_name=recommend_name,
+        )
+        return {
+            "app.core": core, "app.core.config": config,
+            "app.core.metainfo": metainfo, "app.modules.filemanager": filemanager,
+        }
+
+    def test_movie_preserves_all_editions_and_excludes_unselected_and_extras(self):
+        media = types.SimpleNamespace(type="movie", title="Conan", year=1982)
+        modules = self.movie_modules(
+            lambda meta, _media: f"Conan/{meta.customization}.mkv",
+            {
+                "Extended.Cut.mkv": "REMUX@U版@加长版",
+                "International.Cut.mkv": "REMUX@U版@国际版",
+                "Theatrical.Cut.mkv": "REMUX@U版@院线版",
+            },
+        )
+        files = [
+            {"index": 0, "name": "Pack/Extended.Cut.mkv", "size": 83},
+            {"index": 1, "name": "Pack/International.Cut.mkv", "size": 82},
+            {"index": 2, "name": "Pack/Theatrical.Cut.mkv", "size": 80},
+            {"index": 3, "name": "Pack/Sample.mkv", "size": 1},
+            {"index": 4, "name": "Pack/Extras/Interview.mkv", "size": 2},
+            {"index": 5, "name": "Pack/Trailer.1080p.mp4", "size": 3},
+            {"index": 6, "name": "Pack/Unselected.mkv", "priority": 0},
+            {"index": 7, "name": "Pack/cover.jpg", "size": 1},
+        ]
+        with mock.patch.dict(sys.modules, modules):
+            plan = qb_sync.MoviePilotQbGateway.plan_inventory_files(media, files)
+        self.assertEqual(plan["total_files"], 3)
+        self.assertEqual(
+            [row["file_index"] for row in plan["expected_files"]], [0, 1, 2],
+        )
+        self.assertEqual(
+            [row["new_rel"] for row in plan["expected_files"]],
+            [
+                "Conan/REMUX@U版@加长版.mkv",
+                "Conan/REMUX@U版@国际版.mkv",
+                "Conan/REMUX@U版@院线版.mkv",
+            ],
+        )
+        self.assertEqual(len(plan["ignored_files"]), 4)
+        self.assertFalse(plan["plan_errors"])
+
+    def test_movie_does_not_infer_editions_without_mp_customization(self):
+        media = types.SimpleNamespace(type="movie", title="Conan", year=1982)
+        modules = self.movie_modules(
+            lambda meta, _media: f"Conan/{meta.customization}.mkv",
+        )
+        with mock.patch.dict(sys.modules, modules):
+            plan = qb_sync.MoviePilotQbGateway.plan_inventory_files(media, [
+                {"index": 0, "name": "Extended.Cut.mkv", "size": 83},
+                {"index": 1, "name": "International.Cut.mkv", "size": 82},
+                {"index": 2, "name": "Theatrical.Cut.mkv", "size": 80},
+            ])
+        self.assertEqual(len(plan["expected_files"]), 3)
+        self.assertEqual(
+            [row["new_rel"] for row in plan["expected_files"]],
+            ["Conan/.mkv"] * 3,
+        )
+        self.assertEqual(len(plan["plan_errors"]), 2)
+
+    def test_file_customization_keeps_mp_order_over_parent_and_torrent(self):
+        customization_module = types.ModuleType("app.core.meta.customization")
+        words_module = types.ModuleType("app.core.meta.words")
+        matched = []
+
+        class Words:
+            @staticmethod
+            def prepare(title):
+                return title.replace("Extended.Cut", "加长版"), []
+
+        class Customizations:
+            @staticmethod
+            def match(title):
+                matched.append(title)
+                return "加长版@REMUX@U版"
+
+        words_module.WordsMatcher = Words
+        customization_module.CustomizationMatcher = Customizations
+        modules = self.movie_modules(
+            lambda meta, _media: f"Conan/{meta.customization}.mkv",
+            {"Extended.Cut.REMUX-U版.mkv": "REMUX@U版@旧版本"},
+        )
+        modules.update({
+            "app.core.meta.words": words_module,
+            "app.core.meta.customization": customization_module,
+        })
+        with mock.patch.dict(sys.modules, modules):
+            plan = qb_sync.MoviePilotQbGateway.plan_inventory_files(
+                types.SimpleNamespace(type="movie", title="Conan", year=1982),
+                [{"name": "Pack.REMUX-U版/Extended.Cut.REMUX-U版.mkv"}],
+                torrent_meta=types.SimpleNamespace(
+                    customization="REMUX@U版@其他版本",
+                ),
+            )
+        self.assertEqual(matched, ["加长版.REMUX-U版.mkv"])
+        self.assertEqual(
+            plan["expected_files"][0]["new_rel"],
+            "Conan/加长版@REMUX@U版.mkv",
+        )
+        self.assertNotIn(
+            "customization",
+            plan["expected_files"][0]["recognition"]["inherited_fields"],
+        )
+
+    def test_movie_conflicting_editions_remain_errors_instead_of_silently_dropped(self):
+        media = types.SimpleNamespace(type="movie", title="Conan")
+        for different_suffix in (False, True):
+            with self.subTest(different_suffix=different_suffix):
+                modules = self.movie_modules(
+                    lambda meta, _media: (
+                        f"Conan/Movie{meta.path.suffix}"
+                        if different_suffix else "Conan/Movie.mkv"
+                    ),
+                )
+                with mock.patch.dict(sys.modules, modules):
+                    plan = qb_sync.MoviePilotQbGateway.plan_inventory_files(
+                        media, [
+                            {"name": "Extended.mkv", "size": 83},
+                            {"name": "Theatrical.mp4", "size": 80},
+                        ],
+                    )
+                self.assertEqual(plan["total_files"], 2)
+                self.assertEqual(len(plan["expected_files"]), 2)
+                self.assertEqual(len(plan["plan_errors"]), 1)
+                self.assertIn("Theatrical", plan["plan_errors"][0]["source_name"])
+                self.assertEqual(len(plan["media_files"]), 2)
+
+    def test_saved_movie_qb_directory_refresh_discovers_old_unmapped_editions(self):
+        source = Path(tempfile.mkdtemp()) / "Pack"
+        source.mkdir()
+        for name in ("Extended.mkv", "International.mkv", "Theatrical.mkv"):
+            (source / name).write_bytes(name.encode())
+        files = qb_sync._saved_local_torrent_files({
+            "media_type": "movie",
+            "downloader_id": "QB",
+            "source_path": str(source),
+        }, [{
+            "file_index": 0,
+            "source_relative_path": "Pack/Extended.mkv",
+            "current_source_path": str(source / "Extended.mkv"),
+        }])
+        self.assertEqual([row["name"] for row in files], [
+            "Pack/Extended.mkv", "Pack/International.mkv", "Pack/Theatrical.mkv",
+        ])
+
     def test_manual_season_overrides_file_parser_but_automatic_multiseason_is_preserved(self):
         class Meta:
             def __init__(self, path=None, title=None):
@@ -852,7 +1018,7 @@ class MoviePilotNamingPlanTest(unittest.TestCase):
 
         self.assertEqual(
             customization,
-            "V2@REMUX@杜比视界@HDR@C版",
+            "V2@REMUX@杜比视界@HDR",
         )
         self.assertEqual(meta.customization, customization)
         self.assertEqual(len(prepared_titles), 1)
@@ -890,8 +1056,70 @@ class MoviePilotNamingPlanTest(unittest.TestCase):
         self.assertEqual(customization, "REMUX@U版")
         self.assertEqual(meta.customization, "REMUX@U版")
 
+    def test_refresh_customization_empty_match_clears_previous_labels(self):
+        customization_module = types.ModuleType("app.core.meta.customization")
+        words_module = types.ModuleType("app.core.meta.words")
+        customization_module.CustomizationMatcher = lambda: types.SimpleNamespace(
+            match=lambda **kwargs: "",
+        )
+        words_module.WordsMatcher = lambda: types.SimpleNamespace(
+            prepare=lambda title: (title, []),
+        )
+        meta = types.SimpleNamespace(customization="国际版")
+        with mock.patch.dict(sys.modules, {
+            "app.core.meta.customization": customization_module,
+            "app.core.meta.words": words_module,
+        }):
+            result = qb_sync.MoviePilotQbGateway.refresh_customization(
+                meta, "International.Cut.mkv",
+            )
+        self.assertEqual(result, "")
+        self.assertEqual(meta.customization, "")
+
 
 class ReadOnlyQbSyncTest(unittest.TestCase):
+    def test_qb_site_evidence_survives_pending_then_domestic_and_foreign_recognition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = database.SQLiteStore(Path(directory) / "state.db")
+            store.initialize()
+            store.upsert_rss_history({
+                "task_id": "rss-task", "source_key": "source", "status": "queued",
+                "payload": {
+                    "downloader": "qb", "info_hash": "hash",
+                    "site_labels": {"mandarin": True, "mandarin_pending": True},
+                },
+            })
+            gateway = mock.Mock()
+            service = qb_sync.QbSyncService(store, gateway)
+            renamer = mock.Mock()
+            renamer.apply.return_value = {"status": "renamed"}
+            with mock.patch.object(rss_rename, "QbSourceRenameService", return_value=renamer):
+                for category in ("未识别", "未分类", "华语电影"):
+                    history = store.latest_rss_history_for_torrent("qb", "hash")
+                    self.assertIsNone(service._apply_pending_mandarin_label(
+                        history=history, downloader_id="qb", info_hash="hash", category=category,
+                    ))
+                    labels = store.latest_rss_history_for_torrent("qb", "hash")["payload"]["site_labels"]
+                    self.assertTrue(labels["mandarin"])
+                    self.assertFalse(labels["mandarin_applied"])
+                    self.assertEqual(labels["mandarin_pending"], category != "华语电影")
+                renamer.apply.assert_not_called()
+                for category in ("外语电影", "华语电影", "动画电影"):
+                    service._apply_pending_mandarin_label(
+                        history=store.latest_rss_history_for_torrent("qb", "hash"),
+                        downloader_id="qb", info_hash="hash", category=category,
+                    )
+                    kwargs = renamer.apply.call_args.kwargs
+                    self.assertEqual(kwargs["add_cn"], category != "华语电影")
+                    self.assertEqual(kwargs["remove_cn"], category == "华语电影")
+                self.assertEqual(renamer.apply.call_count, 3)
+                # The applied result must not trigger recursion or another rename.
+                self.assertIsNone(service._apply_pending_mandarin_label(
+                    history=store.latest_rss_history_for_torrent("qb", "hash"),
+                    downloader_id="qb", info_hash="hash", category="动画电影",
+                ))
+                self.assertEqual(renamer.apply.call_count, 3)
+
     def test_manual_qb_pending_mandarin_skips_disallowed_category(self) -> None:
         class Gateway:
             @staticmethod

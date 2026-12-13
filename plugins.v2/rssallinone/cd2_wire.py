@@ -9,6 +9,7 @@ MESSAGES = {
     "ChannelRequest": pb.RemoteUploadChannelRequest,
     "StartRequest": pb.StartRemoteUploadRequest,
     "ListRequest": pb.ListSubFileRequest,
+    "UploadListRequest": pb.GetUploadFileListRequest,
     "ReadUpload": pb.RemoteReadDataUpload,
     "HashProgress": pb.RemoteHashProgressUpload,
     "ControlRequest": pb.RemoteUploadControlRequest,

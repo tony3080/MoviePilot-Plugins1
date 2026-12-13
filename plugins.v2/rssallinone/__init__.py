@@ -28,15 +28,17 @@ from .external_controls import (
 )
 from .file_manager import FILE_BATCH_TASK_TYPE, FileManagerError, LocalFileManagerService
 from .file_hashes import FileHashCache, FileHashWorker
+from .media_analysis import MediaAnalysisService
 from .file_sources import FileSourceIndexer
 from .inventory import LocalInventoryChecker
 from .layout import LibraryLayout, default_layout_config
+from .list_views import compact_card, episode_check, year_check
 from .media_actions import (
     MediaActionError,
     MediaActionService,
     MediaInventoryRefreshService,
 )
-from .pending_import import PendingImportConfig, PendingImportCoordinator
+from .pending_import import ACTIVE_WATCH_STATES, PendingImportConfig, PendingImportCoordinator
 from .qb_presence import QbPresenceCheckService
 from .qb_sync import (
     MoviePilotQbGateway,
@@ -45,7 +47,7 @@ from .qb_sync import (
     RssTaskQbScope,
     _manual_mandarin_category_policy,
 )
-from .rss_rename import QbSourceRenameService
+from .rss_rename import QbSourceRenameService, task_name_sync_pending
 from .rss_feed import RssFeedError, RssPreviewService
 from .rss_execute import RSS_RUN_TASK_TYPE, RssExecutionError, RssExecutionService, MoviePilotRssGateway
 from .rss_site_labels import (
@@ -88,7 +90,7 @@ class RssAllInOne(_PluginBase):
         "https://raw.githubusercontent.com/tony3080/MoviePilot-Plugins1/"
         "main/plugins.v2/rssallinone/assets/dragon.png"
     )
-    plugin_version = "1.1.13"
+    plugin_version = "1.1.44"
     plugin_author = "tony3080"
     author_url = "https://github.com/tony3080"
     plugin_config_prefix = "rssallinone_"
@@ -151,6 +153,7 @@ class RssAllInOne(_PluginBase):
         self._library_layout = LibraryLayout("", [])
         self._hash_worker = None
         self._source_indexer = None
+        self._analysis_stop = threading.Event()
 
     def init_plugin(self, config: dict = None) -> None:
         config = config or {}
@@ -209,6 +212,8 @@ class RssAllInOne(_PluginBase):
         ).strip()
 
         self._startup_error = ""
+        self._analysis_stop.set()
+        self._analysis_stop = threading.Event()
         self._stop_event.clear()
         self._manual_refresh_stop_event.clear()
         if self._rss_enabled:
@@ -218,6 +223,10 @@ class RssAllInOne(_PluginBase):
         try:
             self._store = SQLiteStore(self._database_path())
             self._store.initialize()
+            self._store.media_analysis = MediaAnalysisService(
+                self._store, {**defaults, **config}, self._analysis_stop, logger,
+            )
+            self._store.media_analysis.recover()
             if self._source_indexer is not None:
                 self._source_indexer.stop.set()
             self._source_indexer = None
@@ -387,6 +396,7 @@ class RssAllInOne(_PluginBase):
         return services
 
     def stop_service(self) -> None:
+        self._analysis_stop.set()
         self._stop_event.set()
         self._rss_stop_event.set()
         self._manual_refresh_stop_event.set()
@@ -450,6 +460,8 @@ class RssAllInOne(_PluginBase):
                 "读取 Emby 回调诊断记录",
             ),
             self._api("/media/refresh", self.api_media_refresh, "POST", "刷新入库管理媒体记录"),
+            self._api("/media/analysis/test", self.api_media_analysis_test, "POST", "测试指定媒体的信息与片头分析"),
+            self._api("/media/analysis/run", self.api_media_analysis_run, "POST", "手动计算 SHA1 或提取媒体信息、片头"),
             self._api(
                 "/media/inventory/refresh-batch",
                 self.api_media_inventory_refresh_batch,
@@ -513,6 +525,7 @@ class RssAllInOne(_PluginBase):
             "capabilities": self._capabilities(),
             "qb_task": qb_task,
             "manual_task": manual_task,
+            "analysis_task": store.latest_running_task("media_analysis"),
             "rss_task": store.latest_running_task(RSS_RUN_TASK_TYPE),
             "rss_tasks": rss_runs,
             "rss_queue": {
@@ -536,6 +549,8 @@ class RssAllInOne(_PluginBase):
             "database": self._store.health(),
             "capabilities": self._capabilities(),
             "startup_error": self._startup_error,
+            "media_analysis": self._store.media_analysis.status()
+            if self._store.media_analysis is not None else {},
         }
 
     def api_media(
@@ -545,6 +560,7 @@ class RssAllInOne(_PluginBase):
         rss_task_ids: str = "",
         offset: int = 0,
         limit: int = 50,
+        compact: bool = False,
     ) -> Dict[str, Any]:
         task_ids = [
             item.strip()
@@ -558,6 +574,12 @@ class RssAllInOne(_PluginBase):
             offset=offset,
             limit=limit,
         )
+        result["items"] = [
+            {**item, "year_check": year_check(item), "episode_check": episode_check(item)}
+            for item in result["items"]
+        ]
+        if compact:
+            result["items"] = [compact_card(item) for item in result["items"]]
         return {"success": True, **result}
 
     def api_torrents(
@@ -567,17 +589,22 @@ class RssAllInOne(_PluginBase):
         keyword: str = "",
         offset: int = 0,
         limit: int = 50,
+        compact: bool = False,
     ) -> Dict[str, Any]:
-        return {
-            "success": True,
-            **self._require_store().list_torrents(
-                downloader_id=str(downloader_id or "").strip(),
-                view=str(view or "").strip(),
-                keyword=str(keyword or "").strip(),
-                offset=offset,
-                limit=limit,
-            ),
-        }
+        result = self._require_store().list_torrents(
+            downloader_id=str(downloader_id or "").strip(),
+            view=str(view or "").strip(),
+            keyword=str(keyword or "").strip(),
+            offset=offset,
+            limit=limit,
+        )
+        result["items"] = [
+            {**item, "year_check": year_check(item), "episode_check": episode_check(item)}
+            for item in result["items"]
+        ]
+        if compact:
+            result["items"] = [compact_card(item) for item in result["items"]]
+        return {"success": True, **result}
 
     def api_qb_downloaders(self) -> Dict[str, Any]:
         try:
@@ -671,6 +698,11 @@ class RssAllInOne(_PluginBase):
                 "mandarin": bool(raw_labels.get("mandarin")),
                 "effects": bool(raw_labels.get("effects")),
             }
+            if "mandarin_override" in raw_labels:
+                manual_labels["mandarin_override"] = bool(raw_labels["mandarin_override"])
+            for field in ("extended", "directors_cut"):
+                if field in raw_labels:
+                    manual_labels[field] = bool(raw_labels[field])
         try:
             media_id = str(data.get("media_id") or "").strip()
             media_item = self._require_store().get_media_item(media_id) if media_id else None
@@ -705,7 +737,12 @@ class RssAllInOne(_PluginBase):
                     "season": season,
                     "category": category,
                 }
-                if manual_labels and media_item.get("downloader_id") and media_item.get("info_hash"):
+                if (
+                    manual_labels
+                    and media_item.get("downloader_id")
+                    and media_item.get("info_hash")
+                    and not (media_item.get("details") or {}).get("multi_version_parent_id")
+                ):
                     try:
                         item = self._qb_sync_service().refresh_item(
                             media_item.get("downloader_id"),
@@ -713,7 +750,12 @@ class RssAllInOne(_PluginBase):
                             manual_override=override,
                             manual_labels=manual_labels,
                         )
-                    except Exception:
+                    except Exception as error:
+                        old_labels = ((media_item.get("details") or {}).get("site_labels") or {})
+                        edition_action = any(manual_labels.get(key) or old_labels.get(key) for key in ("extended", "directors_cut", "edition_added"))
+                        if (edition_action
+                                and "qBittorrent 中没有找到该任务" not in str(error)):
+                            raise
                         item = self._qb_sync_service().refresh_media_from_saved_files(
                             media_id, manual_override=override, manual_labels=manual_labels,
                         )
@@ -1178,9 +1220,7 @@ class RssAllInOne(_PluginBase):
         item = store.get_media_item(media_id)
         if item and str(item.get("state") or "") == "importing":
             return {"success": False, "message": "入库中的卡片不能删除"}
-        if store.list_import_watches(media_id=media_id, states={
-            "waiting_task", "watching", "waiting_library", "rolling_back"
-        }):
+        if store.list_import_watches(media_id=media_id, states=ACTIVE_WATCH_STATES):
             return {"success": False, "message": "卡片仍有 CD2 监控任务，不能删除"}
         deleted = store.delete_media_item(media_id)
         return {
@@ -1199,9 +1239,7 @@ class RssAllInOne(_PluginBase):
         pending_status = self._pending_coordinator().status()
         if pending_status.get("running"):
             store = self._require_store()
-            active_watches = store.list_import_watches(states={
-                "waiting_task", "watching", "waiting_library", "rolling_back"
-            })
+            active_watches = store.list_import_watches(states=ACTIVE_WATCH_STATES)
             conflict = MediaActionService.pending_batch_action_error(
                 action,
                 [store.get_media_item(media_id) for media_id in media_ids],
@@ -1401,6 +1439,160 @@ class RssAllInOne(_PluginBase):
             **self._require_store().list_emby_callback_events(offset, limit),
         }
 
+    def api_media_analysis_run(
+        self, payload: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        store = self._require_store()
+        kind = str((payload or {}).get("kind") or "").strip()
+        analysis = (
+            FileHashCache(store, self._analysis_stop, logger)
+            if kind == "sha1" else store.media_analysis
+        )
+        media_id = str((payload or {}).get("media_id") or "").strip()
+        item = store.get_media_item(media_id)
+        if kind not in {"sha1", "metadata", "intro"}:
+            return {"success": False, "message": "无效的分析类型"}
+        if kind != "sha1" and (not analysis or not analysis.enabled):
+            return {"success": False, "message": "媒体分析尚未启用"}
+        if not item:
+            return {"success": False, "message": "媒体卡片不存在，请等待下载完成"}
+        if kind == "intro" and (
+            not analysis.intro_enabled or str(item.get("media_type") or "").lower()
+            not in {"tv", "series", "电视剧", "剧集"}
+        ):
+            return {"success": False, "message": "电影无需提取片头，剧集需先启用片头检测"}
+        if not self._pending_import_lock.acquire(blocking=False):
+            return {"success": False, "message": "入库或媒体分析正在运行，请稍后重试"}
+        if not self._media_action_lock.acquire(blocking=False):
+            self._pending_import_lock.release()
+            return {"success": False, "message": "已有媒体操作正在执行，请稍后重试"}
+        started = False
+        task_id = ""
+        try:
+            if store.latest_active_import_batch() or item.get("state") == "importing":
+                return {"success": False, "message": "入库批次尚未结束，请稍后重试"}
+            mappings = store.list_file_mappings(
+                item.get("downloader_id"), item.get("info_hash"), media_id=media_id,
+            )
+            if not mappings:
+                return {"success": False, "message": "没有可分析的已保存文件映射"}
+            task_id = uuid.uuid4().hex
+            name = {"sha1": "SHA1", "metadata": "媒体信息", "intro": "片头"}[kind]
+            action = "计算" if kind == "sha1" else "重提取"
+            store.create_background_task(
+                task_id, "media_analysis", task_name=f"{name}{action} · {item.get('title') or media_id}",
+                result={"media_id": media_id, "kind": kind},
+            )
+            threading.Thread(
+                target=self._run_media_analysis,
+                kwargs={"task_id": task_id, "media_id": media_id, "kind": kind,
+                        "store": store, "analysis": analysis},
+                name=f"rssallinone-analysis-{task_id[:8]}", daemon=True,
+            ).start()
+            started = True
+            return {"success": True, "task_id": task_id, "media_id": media_id, "kind": kind,
+                    "message": f"{name}{action}已启动，文件将逐个处理"}
+        except Exception as error:
+            if task_id:
+                store.finish_background_task(task_id, "failed", error_message=str(error))
+            logger.error(f"RSS一条龙：手动媒体分析启动失败：{error}", exc_info=True)
+            return {"success": False, "message": str(error)}
+        finally:
+            if not started:
+                self._media_action_lock.release()
+                self._pending_import_lock.release()
+
+    def _run_media_analysis(self, *, task_id, media_id, kind, store, analysis):
+        context = {"media_id": media_id, "kind": kind}
+        try:
+            store.start_background_task(task_id)
+            def progress(processed, total, path):
+                store.update_background_task(
+                    task_id, processed=processed, total=total, current_item=Path(path).name,
+                )
+            result = (
+                analysis.prepare_manual(media_id, progress)
+                if kind == "sha1" else analysis.reextract(media_id, kind, progress)
+            )
+            store.update_background_task(
+                task_id, processed=result["total"], total=result["total"],
+                succeeded=result["succeeded"], failed=result["failed"], current_item="",
+            )
+            store.finish_background_task(
+                task_id, "failed" if result["failed"] else "succeeded", result=result,
+                error_message="；".join(row["message"] for row in result["errors"][:3]),
+            )
+        except Exception as error:
+            store.finish_background_task(task_id, "failed", result=context, error_message=str(error))
+            logger.error(f"RSS一条龙：手动媒体分析失败：{error}", exc_info=True)
+        finally:
+            self._media_action_lock.release()
+            self._pending_import_lock.release()
+
+    def api_media_analysis_test(
+        self, payload: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        store = self._require_store()
+        analysis = store.media_analysis
+        if not analysis or not analysis.enabled:
+            return {"success": False, "message": "媒体分析尚未启用"}
+        media_id = str((payload or {}).get("media_id") or "").strip()
+        item = store.get_media_item(media_id)
+        if not item:
+            return {"success": False, "message": "媒体记录不存在"}
+        if not self._pending_import_lock.acquire(blocking=False):
+            return {"success": False, "message": "入库批次正在运行，请稍后测试"}
+        try:
+            if not self._media_action_lock.acquire(blocking=False):
+                return {"success": False, "message": "已有入库管理操作正在执行"}
+            try:
+                if store.latest_active_import_batch() or item.get("state") == "importing":
+                    return {"success": False, "message": "入库批次尚未结束，请稍后测试"}
+                mappings = [
+                    row for row in store.list_file_mappings(
+                        item.get("downloader_id"), item.get("info_hash"), media_id=media_id,
+                    ) if not row.get("inventory_exists")
+                ][:2]
+                if not mappings:
+                    return {"success": False, "message": "没有需要分析的已保存文件映射"}
+                destinations = [
+                    str(analysis.destination(mapping["inventory_path"])[1]) for mapping in mappings
+                ]
+                if analysis.intro_enabled:
+                    from .intro_detection import numpy
+                    numpy()
+                results = []
+                for mapping, destination in zip(mappings, destinations):
+                    row = analysis.ensure(media_id, mapping)
+                    results.append({
+                        "file_index": int(mapping["file_index"]),
+                        "json_path": destination,
+                        "error": row.get("error", "") if row else "分析结果未保存",
+                    })
+                analysis.match_card(media_id)
+                rows = {row["file_index"]: row for row in store.list_analysis(media_id)}
+                for result in results:
+                    row = rows.get(result["file_index"])
+                    if row:
+                        info = json.loads(row["base_json"])[0]["MediaSourceInfo"]
+                        result.update({
+                            "stream_count": len(info.get("MediaStreams") or []),
+                            "fingerprint_bytes": len(row.get("fingerprint") or b""),
+                            "intro": json.loads(row["intro_json"]),
+                        })
+                return {
+                    "success": not any(row["error"] for row in results),
+                    "media_id": media_id, "title": item.get("title"), "files": results,
+                    "message": "分析测试完成，未上传媒体或写入 JSON 文件",
+                }
+            finally:
+                self._media_action_lock.release()
+        except Exception as error:
+            logger.error(f"RSS一条龙：媒体分析测试失败：{error}", exc_info=True)
+            return {"success": False, "message": str(error)}
+        finally:
+            self._pending_import_lock.release()
+
     def api_media_refresh(
         self, payload: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
@@ -1573,10 +1765,9 @@ class RssAllInOne(_PluginBase):
 
     def api_categories(self) -> Dict[str, Any]:
         categories = set(self._library_layout.category_options())
-        media = self._require_store().list_media(offset=0, limit=200)
-        for item in media.get("items") or []:
+        for category_value in self._require_store().list_media_categories():
             category = self._library_layout.canonical_category(
-                item.get("category") or ""
+                category_value
             )
             if category:
                 categories.add(category)
@@ -2287,6 +2478,10 @@ class RssAllInOne(_PluginBase):
                     continue
                 info_hash = str(raw.get("hash") or raw.get("info_hash") or "").strip().lower()
                 if not info_hash or self._torrent_is_completed(raw):
+                    continue
+                history = store.latest_rss_history_for_torrent(downloader, info_hash) or {}
+                if task_name_sync_pending(history, raw.get("title") or raw.get("name") or ""):
+                    logger.warning("RSS一条龙：qB 任务名尚未同步，跳过自动下载：%s", info_hash)
                     continue
                 snapshot = store.get_torrent_snapshot(downloader, info_hash)
                 if str((snapshot or {}).get("inventory_state") or "").strip() == "exists":
@@ -3365,6 +3560,7 @@ class RssAllInOne(_PluginBase):
             logger=logger,
             notify=self._notify_pending_import,
             remote_upload=self._media_upload_service(),
+            library_layout=self._library_layout,
         )
 
     def _media_upload_service(self):
@@ -3771,6 +3967,11 @@ class RssAllInOne(_PluginBase):
             "enabled": False,
             "rss_enabled": True,
             "database_filename": "rssallinone.db",
+            "media_analysis_enabled": False,
+            "intro_detection_enabled": True,
+            "mediainfo_path_mappings": [],
+            "mediainfo_ffmpeg": "",
+            "mediainfo_ffprobe": "",
             **layout,
             "cd2_grpc_addr": "",
             "cd2_token": "",

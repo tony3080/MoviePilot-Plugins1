@@ -6,11 +6,89 @@ const props = defineProps({
   mode: { type: String, default: 'qb' },
   selected: Boolean,
   busy: Boolean,
+  analysisTask: { type: Object, default: null },
 })
 
-const emit = defineEmits(['toggle', 'refresh', 'edit', 'delete', 'mark-unidentified'])
+const emit = defineEmits(['toggle', 'refresh', 'edit', 'delete', 'mark-unidentified', 'analyze'])
 
 const details = computed(() => props.item.details || {})
+const analysisId = computed(() => (props.mode === 'qb' ? props.item.media_id : props.item.id) || '')
+const analysisRunning = computed(() => ['running', 'queued'].includes(props.analysisTask?.state))
+const sha1Badge = computed(() => {
+  const stage = details.value.sha1_status || {}
+  const message = { ready: '计算完成', failed: '计算失败' }[stage.state] || '尚未计算完成'
+  const count = stage.total ? `（${stage.completed || 0}/${stage.total} 个文件）` : ''
+  const running = analysisRunning.value
+    && props.analysisTask?.result?.media_id === analysisId.value
+    && props.analysisTask?.result?.kind === 'sha1'
+  const disabled = !analysisId.value || props.busy || analysisRunning.value || props.item.state === 'importing'
+  const tooltip = `SHA1：${message}${count}${stage.failed ? `；失败 ${stage.failed}` : ''}${stage.skipped
+    ? `；库存已存在，跳过 ${stage.skipped}` : ''}${stage.error ? `；${stage.error}` : ''}`
+  return {
+    running, disabled,
+    color: { ready: 'success', failed: 'error' }[stage.state] || 'neutral',
+    tooltip: running
+      ? `SHA1：正在逐文件计算（${props.analysisTask?.processed || 0}/${props.analysisTask?.total || stage.total || 0}）`
+      : `${tooltip}${disabled ? '' : '；点击计算，已有结果直接复用'}`,
+  }
+})
+const analysisBadges = computed(() => {
+  const analysis = details.value.media_analysis || {}
+  return [['metadata', 'M', '媒体信息'], ['intro', 'I', '片头']].map(([key, letter, name]) => {
+    const stage = analysis[key] || {}
+    const state = key === 'intro' && mediaType.value === 'movie' ? 'not_applicable' : stage.state
+    const message = {
+      ready: '提取成功',
+      failed: '提取失败',
+      not_applicable: '电影无需提取片头',
+      disabled: '未启用片头检测',
+      no_intro: '检测完成，存在未匹配到片头的文件',
+      pending: key === 'intro' ? '等待分析或尚未匹配到片头' : '等待提取或尚未全部完成',
+    }[state] || '尚未提取'
+    const count = stage.total && !['not_applicable', 'disabled'].includes(state)
+      ? `（${stage.completed || 0}/${stage.total} 个文件）` : ''
+    const progress = key === 'intro' && count
+      ? `已检测 ${stage.completed || 0}/${stage.total} · 匹配 ${stage.matched || 0} · 未匹配 ${stage.unmatched || 0}`
+      : ''
+    const tooltip = `${name}：${progress
+      ? `${progress}${['ready', 'no_intro'].includes(state) ? '' : `；${message}`}`
+      : `${message}${count}`}${stage.error ? `；${stage.error}` : ''}`
+    const running = analysisRunning.value
+      && props.analysisTask?.result?.media_id === analysisId.value
+      && props.analysisTask?.result?.kind === key
+    const disabled = !analysisId.value || props.busy || analysisRunning.value
+      || props.item.state === 'importing' || analysis.enabled === false
+      || (key === 'intro' && ['not_applicable', 'disabled'].includes(state))
+    return {
+      key, letter, tooltip, running, disabled,
+      actionTooltip: running ? `${name}：正在逐文件提取` : `${tooltip}${disabled ? '' : '；点击重新提取'}`,
+      color: state === 'ready' ? 'success' : state === 'failed' ? 'error' : 'neutral',
+    }
+  })
+})
+const yearBadge = computed(() => {
+  const check = props.item.year_check || {}
+  const source = (check.source_years || []).join('、') || '未识别'
+  const target = check.expected_year || '未识别'
+  const season = check.season === null || check.season === undefined ? '' : `第 ${check.season} 季`
+  const result = { match: '一致', mismatch: '不一致', unknown: '无法核对' }[check.state] || '无法核对'
+  return {
+    color: { match: 'success', mismatch: 'error' }[check.state] || 'neutral',
+    tooltip: `年份${result}：文件 ${source} / ${season ? `${season} ` : ''}识别 ${target}${check.total > 1
+      ? `；一致 ${check.matched || 0} · 不一致 ${check.mismatched || 0} · 未知 ${check.unknown || 0}` : ''}`,
+  }
+})
+const showEpisodeBadge = computed(() => ['tv', 'series', '电视剧', '剧集'].includes(mediaType.value))
+const episodeBadge = computed(() => {
+  const check = props.item.episode_check || {}
+  const local = check.local_count ?? '未知'
+  const target = check.tmdb_count ?? '未知'
+  const result = { match: '一致', mismatch: '不一致' }[check.state] || '无法核对'
+  return {
+    color: { match: 'success', mismatch: 'error' }[check.state] || 'neutral',
+    tooltip: `集数${result}：本地 ${local} 集 / TMDB ${target} 集`,
+  }
+})
 const inventory = computed(() => details.value.inventory || {})
 const media = computed(() => details.value.media || {})
 const override = computed(() => details.value.manual_override || {})
@@ -35,20 +113,25 @@ const tmdbUrl = computed(() => {
 const totalFiles = computed(() => Number(inventory.value.total_files ?? inventory.value.total ?? 0))
 const existsCount = computed(() => Number(inventory.value.exists_count ?? inventory.value.exists ?? 0))
 const customization = computed(() => {
+  if (props.item.card_summary) return props.item.card_summary.customizations.join('@')
   const expected = details.value.inventory_plan?.expected_files || []
   return [...new Set(expected.map(file => file.recognition?.customization).filter(Boolean))].join('@')
 })
 const customizationLabel = computed(() => customization.value.replaceAll('@', '@\u200b'))
 const resourceTokens = computed(() => {
+  if (props.item.card_summary) return props.item.card_summary.resource_tokens
   const expected = details.value.inventory_plan?.expected_files || []
   return [...new Set(expected.flatMap(file => file.recognition?.resource_tokens || []).filter(Boolean))]
 })
 const resolution = computed(() => resourceTokens.value.find(value => /^\d{3,4}p$/i.test(value)) || '')
-const mediaCategory = computed(() => props.item.media_category || details.value.path_plan?.category || props.item.category || '')
-const plannedName = computed(() => details.value.inventory_plan?.expected_directory || props.item.target_name || '')
+const mediaCategory = computed(() => props.item.media_category || props.item.card_summary?.media_category || details.value.path_plan?.category || props.item.category || '')
+const plannedName = computed(() => props.item.card_summary?.expected_directory || details.value.inventory_plan?.expected_directory || props.item.target_name || '')
 const sizeText = computed(() => formatSize(Number(props.item.size || details.value.torrent?.size || 0)))
 const isImported = computed(() => props.mode === 'imported')
-const inventoryCompared = computed(() => isImported.value && Boolean(inventory.value.refreshed_at))
+const inventoryCompared = computed(() => isImported.value
+  && inventory.value.refresh_mode === 'saved_file_mappings'
+  && Boolean(inventory.value.refreshed_at))
+const showInventory = computed(() => !isImported.value || inventoryCompared.value)
 const inventoryComplete = computed(() => {
   if (!inventoryCompared.value || totalFiles.value <= 0) return false
   const folderStatus = inventory.value.folder_status || inventory.value.folder?.status || ''
@@ -179,14 +262,22 @@ function usableSourceUrl(value) {
             <span v-bind="tooltipProps" class="corner-badge failure">!</span>
           </template>
         </VTooltip>
-        <VTooltip v-if="sourceUrl" text="打开来源页面">
+        <VTooltip :text="sourceUrl ? '打开来源页面' : '未获取到来源链接'">
           <template #activator="{ props: tooltipProps }">
-            <button v-bind="tooltipProps" type="button" class="corner-badge source" @click="openLink(sourceUrl)">P</button>
+            <span v-bind="tooltipProps">
+              <button type="button" class="corner-badge source" :class="{ 'link-unavailable': !sourceUrl }"
+                :disabled="!sourceUrl" :aria-label="sourceUrl ? '打开来源页面' : '未获取到来源链接'"
+                @click="openLink(sourceUrl)">P</button>
+            </span>
           </template>
         </VTooltip>
-        <VTooltip v-if="tmdbUrl" text="打开 TMDB">
+        <VTooltip :text="tmdbUrl ? '打开 TMDB' : '未获取到 TMDB 链接'">
           <template #activator="{ props: tooltipProps }">
-            <button v-bind="tooltipProps" type="button" class="corner-badge tmdb" @click="openLink(tmdbUrl)">T</button>
+            <span v-bind="tooltipProps">
+              <button type="button" class="corner-badge tmdb" :class="{ 'link-unavailable': !tmdbUrl }"
+                :disabled="!tmdbUrl" :aria-label="tmdbUrl ? '打开 TMDB' : '未获取到 TMDB 链接'"
+                @click="openLink(tmdbUrl)">T</button>
+            </span>
           </template>
         </VTooltip>
       </div>
@@ -214,7 +305,53 @@ function usableSourceUrl(value) {
         </VTooltip>
       </div>
 
-      <VChip v-if="Number(details.version_count || 0) > 1" class="version-chip" size="x-small" color="info">
+      <div class="poster-analysis-badges" @click.stop>
+        <VTooltip :text="sha1Badge.tooltip" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <span v-bind="tooltipProps">
+              <button type="button" :aria-label="sha1Badge.tooltip" :aria-busy="sha1Badge.running"
+                :disabled="sha1Badge.disabled"
+                :class="['corner-badge', 'analysis-badge', `analysis-${sha1Badge.color}`]"
+                @click="emit('analyze', item, 'sha1')">
+                <VProgressCircular v-if="sha1Badge.running" indeterminate :size="16" :width="2" />
+                <template v-else>S</template>
+              </button>
+            </span>
+          </template>
+        </VTooltip>
+        <VTooltip v-for="badge in analysisBadges" :key="badge.letter" :text="badge.actionTooltip" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <span v-bind="tooltipProps">
+              <button type="button" :aria-label="badge.actionTooltip" :aria-busy="badge.running"
+                :disabled="badge.disabled"
+                :class="['corner-badge', 'analysis-badge', `analysis-${badge.color}`]"
+                @click="emit('analyze', item, badge.key)">
+                <VProgressCircular v-if="badge.running" indeterminate :size="16" :width="2" />
+                <template v-else>{{ badge.letter }}</template>
+              </button>
+            </span>
+          </template>
+        </VTooltip>
+      </div>
+
+      <div class="poster-reference-badges" @click.stop>
+        <VTooltip v-if="showEpisodeBadge" :text="episodeBadge.tooltip" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <span v-bind="tooltipProps" role="img" tabindex="0" :aria-label="episodeBadge.tooltip"
+              :class="['corner-badge', 'poster-episode-badge', `analysis-${episodeBadge.color}`]">E</span>
+          </template>
+        </VTooltip>
+
+        <VTooltip :text="yearBadge.tooltip" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <span v-bind="tooltipProps" tabindex="0" :aria-label="yearBadge.tooltip"
+              :class="['corner-badge', 'poster-year-badge', `analysis-${yearBadge.color}`]">Y</span>
+          </template>
+        </VTooltip>
+      </div>
+
+      <VChip v-if="Number(details.version_count || 0) > 1" class="version-chip"
+        :class="{ 'above-episode-badge': showEpisodeBadge }" size="x-small" color="info">
         {{ details.version_count }}in1
       </VChip>
     </div>
@@ -276,7 +413,7 @@ function usableSourceUrl(value) {
             </template>
           </VTooltip>
         </div>
-        <div class="inventory-slot">
+        <div v-if="showInventory" class="inventory-slot">
           <p class="inventory-line" :class="inventoryClass">{{ inventoryText }}</p>
         </div>
       </div>
@@ -308,7 +445,7 @@ function usableSourceUrl(value) {
   box-shadow: 0 0 0 3px rgba(34,211,238,.48), 0 8px 22px rgba(8,145,178,.24);
 }
 
-.poster-area { position: relative; aspect-ratio: 2 / 3; background: #111722; }
+.poster-area { position: relative; aspect-ratio: 2 / 3; background: #111722; container-type: inline-size; }
 .poster-image, .poster-placeholder { width: 100%; height: 100%; }
 .poster-placeholder { display: grid; place-items: center; color: rgba(255,255,255,.45); }
 .poster-left-actions, .poster-right-actions { position: absolute; top: 10px; z-index: 2; display: flex; gap: 7px; }
@@ -320,8 +457,26 @@ button.corner-badge { cursor: pointer; }
 .failure { background: #df3c4f; }
 .source { background: #f29a2e; }
 .tmdb { background: #20b7cf; }
+.link-unavailable { background: #6b7280; cursor: default !important; }
+.source:focus-visible, .tmdb:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.source:enabled:active, .tmdb:enabled:active { transform: scale(.97); }
+.poster-analysis-badges { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 7px; }
+.analysis-success { background: #15803d; }
+.analysis-error { background: #dc2626; }
+.analysis-neutral { background: #6b7280; }
+.analysis-badge:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.analysis-badge:enabled:active { transform: scale(.97); }
+.analysis-badge:disabled { cursor: default; }
+.poster-reference-badges { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: flex; flex-direction: column; gap: 7px; }
+.poster-year-badge:focus-visible, .poster-episode-badge:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@container (max-width: 170px) {
+  .poster-analysis-badges { left: 8px; bottom: 8px; gap: 4px; }
+  .poster-analysis-badges .corner-badge, .poster-year-badge, .poster-episode-badge { width: 26px; height: 26px; }
+  .poster-reference-badges { right: 8px; bottom: 8px; gap: 8px; }
+}
 .poster-action { background: rgba(5,10,15,.78) !important; color: #fff !important; border-radius: 5px !important; }
-.version-chip { position: absolute; right: 10px; bottom: 10px; }
+.version-chip { position: absolute; right: 10px; bottom: 48px; }
+.version-chip.above-episode-badge { bottom: 85px; }
 .card-body {
   display: flex;
   flex: 0 0 auto;

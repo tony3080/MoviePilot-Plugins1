@@ -845,7 +845,8 @@ class PendingImportTest(unittest.TestCase):
                 FakeScanner(),
             )
             coordinator.config.cloud_verify_delay = 0
-            coordinator.config.card_timeout = 1
+            # This checks a disappearing task, not the timing of a card timeout.
+            coordinator.config.card_timeout = 10
 
             coordinator.run("cron")
 

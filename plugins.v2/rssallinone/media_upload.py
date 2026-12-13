@@ -7,7 +7,10 @@ from pathlib import PurePosixPath
 
 from .database import utc_now
 from .file_hashes import FileHashCache
-from .remote_upload import identity, upload_once
+from .remote_upload import (
+    SharedUploadChannel, UploadCleanupError, confirm_session_cleanup, describe_error,
+    identity, upload_once,
+)
 
 
 class UploadPacing:
@@ -32,6 +35,19 @@ class MediaUploadService:
         self.cache = FileHashCache(store, stop_event, logger)
         self.pacing = pacing if pacing is not None else UploadPacing()
         self._resolved_root = ""
+        self.connection = SharedUploadChannel(
+            self._upload_config(), self.stop,
+            lambda text: self.logger.info("RSS一条龙：" + text),
+        )
+
+    def _upload_config(self):
+        return {
+            "address": self.cd2.address, "token": self.cd2.token,
+            "attempt_timeout": self.timeout,
+        }
+
+    def close(self):
+        self.connection.close()
 
     def _wait_for_upload(self, media_id):
         if self.pacing.finished_at is not None:
@@ -85,23 +101,61 @@ class MediaUploadService:
             if identity(path) != fingerprint:
                 raise RuntimeError("取得 SHA1 后文件发生变化，停止本次入库")
             item = {**fingerprint, "sha1": sha1, "destination": destination}
+            previous = dict((mapping.get("details") or {}).get("remote_upload") or {})
+            session = {}
+            file_index = int(mapping.get("file_index") or 0)
+
+            def save_session(upload_id, target):
+                session.update(
+                    upload_id=upload_id, destination=target,
+                    status="active" if upload_id else "starting", started_at=utc_now(),
+                )
+                self.store.save_mapping_upload_result(media_id, file_index, dict(session))
+
             with self.pacing.lock:
                 self._wait_for_upload(media_id)
                 try:
+                    if previous.get("status") in {"active", "starting", "cleanup_pending"}:
+                        self.connection.open()
+                        old_destination = previous.get("destination") or destination
+                        if previous.get("upload_id"):
+                            self.connection.cancel_session(previous["upload_id"], old_destination)
+                        elif not confirm_session_cleanup(
+                            self.connection.client, old_destination, self.connection.metadata,
+                        ):
+                            raise UploadCleanupError("CD2 旧任务仍存在，停止创建替代任务")
+                        previous["status"] = "cancelled"
+                        self.store.save_mapping_upload_result(media_id, file_index, previous)
                     result = upload_once(
-                        {"address": self.cd2.address, "token": self.cd2.token,
-                         "attempt_timeout": self.timeout},
+                        self._upload_config(),
                         item, self.stop,
                         emit=lambda text: self.logger.info("RSS一条龙：" + text),
                         allow_full_upload=allow_full_upload,
+                        connection=self.connection, on_session=save_session,
+                        verify_before_upload=bool(previous),
                     )
+                except Exception as error:
+                    self.connection.close()
+                    if session:
+                        session.update(
+                            status="cancelled" if getattr(error, "cleanup_confirmed", False)
+                            else "cleanup_pending",
+                            error=describe_error(error, self.cd2.token), updated_at=utc_now(),
+                        )
+                        self.store.save_mapping_upload_result(media_id, file_index, dict(session))
+                    elif not previous:
+                        self.store.save_mapping_upload_result(media_id, file_index, {
+                            "status": "not_started", "destination": destination,
+                            "error": describe_error(error, self.cd2.token), "updated_at": utc_now(),
+                        })
+                    raise
                 finally:
-                    # upload_once returns/raises only after closing its session.
                     self.pacing.finished_at = time.monotonic()
                     self.pacing.media_id = media_id
             results.append(result)
             self.store.save_mapping_upload_result(
-                media_id, int(mapping.get("file_index") or 0),
-                {"destination": destination, **result, "completed_at": utc_now()},
+                media_id, file_index,
+                {**session, "destination": destination, **result,
+                 "status": "completed", "completed_at": utc_now()},
             )
         return results

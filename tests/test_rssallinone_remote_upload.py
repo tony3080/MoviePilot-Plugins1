@@ -423,6 +423,7 @@ class ActiveUploadTest(unittest.TestCase):
                     "destination": "/115/library/source.mkv",
                 }
                 client = Mock()
+                client.GetUploadFileList.return_value = wire.pb.GetUploadFileListResult()
                 client.GetSystemInfo.return_value = types.SimpleNamespace(IsLogin=True, SystemReady=True)
                 client.StartRemoteUpload.return_value = types.SimpleNamespace(upload_id="forced")
                 events = [self.status_event(1, "forced")]
@@ -493,6 +494,7 @@ class ActiveUploadTest(unittest.TestCase):
     def test_noninstant_session_cancels_using_generated_protocol(self):
         import grpc
         client = Mock()
+        client.GetUploadFileList.return_value = wire.pb.GetUploadFileListResult()
         client.GetSystemInfo.return_value = types.SimpleNamespace(IsLogin=True, SystemReady=True)
         client.StartRemoteUpload.return_value = types.SimpleNamespace(upload_id="noninstant-session")
         events = [
@@ -550,6 +552,7 @@ class ActiveUploadTest(unittest.TestCase):
                 raise remote.queue.Empty
 
         client = Mock()
+        client.GetUploadFileList.return_value = wire.pb.GetUploadFileListResult()
         client.GetSystemInfo.return_value = types.SimpleNamespace(IsLogin=True, SystemReady=True)
         client.StartRemoteUpload.return_value = types.SimpleNamespace(upload_id="idle-session")
         if read:
@@ -567,6 +570,7 @@ class ActiveUploadTest(unittest.TestCase):
             patch.object(grpc, "insecure_channel"),
             patch.object(remote.queue, "Queue", return_value=TimedQueue()),
             patch.object(remote.threading, "Thread"),
+            patch.object(remote.threading.Event, "wait", return_value=True),
             patch.object(remote.time, "monotonic", side_effect=lambda: clock[0]),
             patch.object(remote, "sha1_file", side_effect=lambda *args: prepare(clock)),
         ):
@@ -670,6 +674,289 @@ class ActiveUploadTest(unittest.TestCase):
         finished = self.store.get_import_batch(batch["id"])
         self.assertEqual((finished["state"], finished["succeeded"], finished["failed"]),
                          ("completed", 1, 1))
+
+    def make_coordinator(self, send):
+        return pending.PendingImportCoordinator(
+            store=self.store, config=pending.PendingImportConfig(
+                cd2_dest_root="/115/library", plugin_staging_roots=[str(self.root / "stage")],
+            ), cd2=Mock(ready=True), controls=Mock(), scanner=Mock(),
+            stop_event=self.stop, logger=self.logger, remote_upload=send,
+        )
+
+    def configure_inventory_mapping(self, media_id, info_hash, tmdb_id):
+        library = actions.LibraryLayout(str(self.root / "library"), [])
+        (self.root / "library" / "国产剧").mkdir(parents=True, exist_ok=True)
+        item = self.store.get_media_item(media_id)
+        item.update(category="国产剧", media_type="tv", title=f"Show {tmdb_id}", tmdb_id=tmdb_id)
+        self.store.upsert_media_item(item)
+        rows = self.store.list_file_mappings("qb", info_hash)
+        for row in rows:
+            relative = f"Show {tmdb_id} (2026) {{tmdbid={tmdb_id}}}/Season 1/Show - S01E{row['file_index'] + 1:02d}.mkv"
+            row["new_rel"] = relative
+            row["inventory_path"] = str(self.root / "library" / "国产剧" / Path(relative).with_suffix(".strm"))
+        self.store.replace_file_mappings("qb", info_hash, rows)
+        return library, rows
+
+    def test_pending_import_rechecks_inventory_and_reuses_precomputed_sha1(self):
+        self.add_card(second=True)
+        self.cache.prepare_media("card")
+        library, rows = self.configure_inventory_mapping("card", "abc", 42)
+        existing = Path(rows[0]["inventory_path"])
+        existing.parent.mkdir(parents=True)
+        existing.write_text("cloud://episode1")
+        coordinator = self.make_coordinator(self.service())
+        coordinator.library_layout = library
+        batch = coordinator.queue_direct(["card"], allow_full_upload=True)
+        with patch.object(hashes.hashlib, "sha1", side_effect=AssertionError("must reuse")), \
+                patch.object(upload, "upload_once", return_value={"result": "instant"}) as send:
+            coordinator.run("direct")
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(send.call_args.args[1]["path"], str(Path(rows[1]["local_hardlink_path"]).resolve()))
+        self.assertEqual(send.call_args.args[1]["sha1"], hashlib.sha1(b"episode-two").hexdigest())
+        self.assertTrue(send.call_args.kwargs["allow_full_upload"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.store.get_media_item("card")["state"], "imported")
+        self.assertEqual(len(self.store.list_import_watches(batch_id=batch["id"])), 1)
+
+    def test_inventory_is_checked_when_each_card_runs_and_complete_card_is_not_uploaded(self):
+        self.add_card()
+        library, _rows = self.configure_inventory_mapping("card", "abc", 42)
+        other_source = self.root / "other.mkv"
+        other_source.write_bytes(b"other")
+        other_target = self.root / "stage" / "other.mkv"
+        self.store.upsert_media_item({
+            "id": "other", "state": "identified", "downloader_id": "qb", "info_hash": "other",
+        })
+        self.store.replace_file_mappings("qb", "other", [{
+            "media_id": "other", "file_index": 0, "current_source_path": str(other_source),
+            "local_hardlink_path": str(other_target), "file_size": 5,
+        }])
+        _, rows = self.configure_inventory_mapping("other", "other", 43)
+
+        def send(media_id, _mappings, **_kwargs):
+            self.assertEqual(media_id, "card")
+            inventory = Path(rows[0]["inventory_path"])
+            inventory.parent.mkdir(parents=True)
+            inventory.write_text("cloud://other")
+
+        send = Mock(side_effect=send)
+        coordinator = self.make_coordinator(send)
+        coordinator.library_layout = library
+        batch = coordinator.queue_direct(["card", "other"])
+        coordinator.run("direct")
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(self.store.get_media_item("other")["state"], "existing")
+        self.assertFalse(other_target.exists())
+        self.assertEqual(self.store.list_import_watches(media_id="other"), [])
+        finished = self.store.get_import_batch(batch["id"])
+        self.assertEqual((finished["state"], finished["succeeded"], finished["failed"]), ("completed", 2, 0))
+
+    def test_inventory_check_failure_skips_upload_without_creating_tasks(self):
+        self.add_card()
+        library, _rows = self.configure_inventory_mapping("card", "abc", 42)
+        send = Mock()
+        coordinator = self.make_coordinator(send)
+        coordinator.library_layout = library
+        batch = coordinator.queue_direct(["card"])
+        (self.root / "library" / "国产剧").rmdir()
+        coordinator.run("direct")
+        send.assert_not_called()
+        card = self.store.get_media_item("card")
+        self.assertEqual(card["state"], "identified")
+        self.assertIn("库存复查失败", card["failure_message"])
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.store.list_import_watches(media_id="card"), [])
+        self.assertEqual(self.store.get_import_batch(batch["id"])["failed"], 1)
+
+    def test_restart_after_complete_inventory_check_preserves_existing_card(self):
+        self.add_card()
+        library, rows = self.configure_inventory_mapping("card", "abc", 42)
+        existing = Path(rows[0]["inventory_path"])
+        existing.parent.mkdir(parents=True)
+        existing.write_text("cloud://episode1")
+        send = Mock()
+        coordinator = self.make_coordinator(send)
+        coordinator.library_layout = library
+        batch = coordinator.queue_direct(["card"])
+        batch["current_media_id"] = "card"
+        self.store.upsert_import_batch(batch)
+        actions.MediaInventoryRefreshService(self.store, library).refresh_before_import("card")
+        coordinator.run("direct")
+        send.assert_not_called()
+        self.assertEqual(self.store.get_media_item("card")["state"], "existing")
+        finished = self.store.get_import_batch(batch["id"])
+        self.assertEqual((finished["state"], finished["succeeded"], finished["failed"]), ("completed", 1, 0))
+
+    def test_communication_retries_yield_to_other_cards_and_exhaust_after_30_and_120(self):
+        from datetime import datetime, timedelta, timezone
+        self.add_card()
+        other = self.root / "other.mkv"
+        other.write_bytes(b"other")
+        self.store.upsert_media_item({
+            "id": "other", "state": "identified", "downloader_id": "qb", "info_hash": "other",
+        })
+        self.store.replace_file_mappings("qb", "other", [{
+            "media_id": "other", "file_index": 0, "current_source_path": str(other),
+            "local_hardlink_path": str(self.root / "stage" / "other.mkv"), "file_size": 5,
+        }])
+        now = [datetime(2026, 11, 3, tzinfo=timezone.utc)]
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now[0]
+        attempts = []
+        failure = remote.UploadIdleTimeout("CD2 连续 60 秒无有效响应")
+        failure.retry_safe = True
+        def send(media_id, _mappings, **options):
+            attempts.append((media_id, now[0], options))
+            if media_id == "card":
+                raise failure
+        def wait(seconds):
+            now[0] += timedelta(seconds=seconds)
+            return False
+        coordinator = self.make_coordinator(send)
+        batch = coordinator.queue_direct(["card", "other"])
+        with patch.object(pending, "datetime", Clock), patch.object(self.stop, "wait", side_effect=wait):
+            coordinator.run("direct")
+        self.assertEqual([row[0] for row in attempts], ["card", "other", "card", "card"])
+        self.assertEqual([(row[1] - now[0]).total_seconds() for row in attempts],
+                         [-150, -150, -120, 0])
+        finished = self.store.get_import_batch(batch["id"])
+        self.assertEqual((finished["state"], finished["succeeded"], finished["failed"]),
+                         ("completed", 1, 1))
+        self.assertIn("通信重试已用尽", self.store.get_media_item("card")["failure_message"])
+        self.assertFalse(any(row[2].get("allow_full_upload") for row in attempts))
+
+    def test_deferred_retry_survives_restart_and_does_not_resend_completed_episode(self):
+        from datetime import datetime, timedelta, timezone
+        self.add_card(second=True)
+        now = [datetime(2026, 11, 3, tzinfo=timezone.utc)]
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now[0]
+        error = remote.UploadIdleTimeout("CD2 连续 60 秒无有效响应")
+        error.retry_safe = True
+        send = Mock(side_effect=[None, error])
+        coordinator = self.make_coordinator(send)
+        batch = coordinator.queue_direct(["card"], allow_full_upload=True)
+        with patch.object(pending, "datetime", Clock), patch.object(self.stop, "wait", return_value=True):
+            coordinator.run("direct")
+        watches = self.store.list_import_watches(batch_id=batch["id"])
+        self.assertEqual([watch["state"] for watch in watches], ["done", "retry_wait"])
+        saved = self.store.get_import_batch(batch["id"])
+        self.assertEqual(saved["details"]["handled_media_ids"], [])
+        self.assertTrue(self.target.exists())
+        now[0] += timedelta(seconds=30)
+        restarted_send = Mock()
+        restarted = self.make_coordinator(restarted_send)
+        with patch.object(pending, "datetime", Clock):
+            restarted.run("supervisor")
+        restarted_send.assert_called_once()
+        self.assertEqual(restarted_send.call_args.args[1][0]["file_index"], 1)
+        self.assertTrue(restarted_send.call_args.kwargs["allow_full_upload"])
+        self.assertEqual(self.store.get_media_item("card")["state"], "imported")
+
+    def test_cleanup_failure_never_schedules_replacement(self):
+        self.add_card()
+        send = Mock(side_effect=remote.UploadCleanupError("CD2 旧会话清理未确认"))
+        coordinator = self.make_coordinator(send)
+        batch = coordinator.queue_direct(["card"])
+        coordinator.run("direct")
+        send.assert_called_once()
+        self.assertEqual(self.store.get_import_batch(batch["id"])["failed"], 1)
+        self.assertEqual(self.store.list_import_watches(states=["retry_wait"]), [])
+
+    def test_shared_channel_reuses_live_stream_across_two_cards_and_reopens_after_close(self):
+        import grpc
+        import queue
+        inbox = queue.Queue()
+        class Stream:
+            def __iter__(self):
+                while True:
+                    event = inbox.get()
+                    if event is None:
+                        return
+                    yield event
+            def cancel(self):
+                inbox.put(None)
+        client = Mock()
+        client.GetSystemInfo.return_value = types.SimpleNamespace(IsLogin=True, SystemReady=True)
+        client.RemoteUploadChannel.side_effect = lambda *_, **__: Stream()
+        count = [0]
+        def start(_request, **_):
+            count[0] += 1
+            upload_id = f"session-{count[0]}"
+            inbox.put(self.status_event(7, "stale-session"))
+            inbox.put(self.status_event(5, upload_id))
+            return types.SimpleNamespace(upload_id=upload_id)
+        client.StartRemoteUpload.side_effect = start
+        config = {"address": "localhost:1", "token": "test-token"}
+        shared = remote.SharedUploadChannel(config, self.stop, self.logger.info)
+        item = {
+            **remote.identity(self.source), "sha1": hashlib.sha1(b"media-content").hexdigest(),
+            "destination": "/115/library/first.mkv",
+        }
+        with patch.object(remote, "Client", return_value=client), patch.object(grpc, "insecure_channel"):
+            try:
+                for name in ("first", "second"):
+                    result = remote.upload_once(config, {**item, "destination": f"/115/{name}.mkv"},
+                                                connection=shared)
+                    self.assertEqual(result["result"], "instant")
+                self.assertEqual(client.RemoteUploadChannel.call_count, 1)
+                self.assertFalse(shared.ended.is_set())
+                shared.close()
+                remote.upload_once(config, item, connection=shared)
+                self.assertEqual(client.RemoteUploadChannel.call_count, 2)
+            finally:
+                shared.close()
+
+    def test_pre_retry_matching_cloud_file_finishes_without_starting_new_session(self):
+        import grpc
+        client = Mock()
+        client.GetSystemInfo.return_value = types.SimpleNamespace(IsLogin=True, SystemReady=True)
+        client.GetUploadFileList.return_value = wire.pb.GetUploadFileListResult()
+        digest = hashlib.sha1(b"media-content").hexdigest()
+        client.GetSubFiles.return_value = iter([wire.pb.SubFilesReply(subFiles=[
+            wire.pb.CloudDriveFile(fullPathName="/115/source.mkv", fileType=1,
+                                   size=self.source.stat().st_size, fileHashes={2: digest}),
+        ])])
+        with patch.object(remote, "Client", return_value=client), patch.object(grpc, "insecure_channel"):
+            result = remote.upload_once(
+                {"address": "localhost:1", "token": "test-token"},
+                {**remote.identity(self.source), "sha1": digest, "destination": "/115/source.mkv"},
+                verify_before_upload=True,
+            )
+        self.assertEqual(result["result"], "already_exists")
+        client.StartRemoteUpload.assert_not_called()
+
+    def test_cancelled_rpc_without_disappeared_task_is_not_safe_to_retry(self):
+        config = {"address": "localhost:1", "token": "test-token"}
+        shared = remote.SharedUploadChannel(config, self.stop)
+        shared.client = Mock()
+        shared.client.GetUploadFileList.return_value = wire.pb.GetUploadFileListResult(
+            uploadFiles=[wire.pb.UploadFileInfo(
+                destPath="/115/source.mkv", operatorType=3, statusEnum=10,
+            )],
+        )
+        with patch.object(self.stop, "wait", return_value=False):
+            with self.assertRaises(remote.UploadCleanupError):
+                shared.cancel_session("test", "/115/source.mkv")
+
+    def test_service_restores_persisted_session_before_retry_and_verifies_destination(self):
+        self.add_card()
+        prepared = actions.MediaActionService(self.store).prepare_monitored_import("card")
+        self.store.save_mapping_upload_result("card", 0, {
+            "status": "active", "upload_id": "old-session", "destination": "/115/old.mkv",
+        })
+        mappings = self.store.list_file_mappings("qb", "abc")
+        service = self.service()
+        service.connection = Mock()
+        with patch.object(upload, "upload_once", return_value={"result": "instant"}) as send:
+            service("card", mappings)
+        service.connection.cancel_session.assert_called_once_with("old-session", "/115/old.mkv")
+        self.assertTrue(send.call_args.kwargs["verify_before_upload"])
+        self.assertIs(send.call_args.kwargs["connection"], service.connection)
 
 
 if __name__ == "__main__":

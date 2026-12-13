@@ -33,6 +33,30 @@ def load_package_module(name):
 rss_rename = load_package_module("rss_rename")
 
 
+class ManualEditionTest(unittest.TestCase):
+    def test_order_repeated_save_and_individual_removal(self):
+        labels = {"extended": True, "directors_cut": True}
+        name = rss_rename.apply_edition_markers("电影-国配-特效-REMUX-U版.mkv", labels, 3)
+        self.assertEqual(name, "电影-国配-特效-加长版-导剪版-REMUX-U版.mkv")
+        self.assertEqual(rss_rename.apply_edition_markers(name, labels, 3), name)
+        labels["extended"] = False
+        name = rss_rename.apply_edition_markers(name, labels, 3)
+        self.assertEqual(name, "电影-国配-特效-导剪版-REMUX-U版.mkv")
+        labels["directors_cut"] = False
+        self.assertEqual(rss_rename.apply_edition_markers(name, labels, 3), "电影-国配-特效-REMUX-U版.mkv")
+
+    def test_original_edition_is_not_removed(self):
+        labels = {"extended": True, "directors_cut": True}
+        name = rss_rename.apply_edition_markers("电影-加长版-REMUX-U版.mkv", labels, 0)
+        labels.update(extended=False, directors_cut=False)
+        self.assertEqual(rss_rename.apply_edition_markers(name, labels, 0), "电影-加长版-REMUX-U版.mkv")
+
+    def test_release_group_without_remux_and_unchanged_filename(self):
+        labels = {"extended": True}
+        self.assertEqual(rss_rename.apply_edition_markers("电影-U版.mkv", labels, 0), "电影-加长版-U版.mkv")
+        self.assertEqual(rss_rename.apply_edition_markers("电影--U版.mkv", {}, 1), "电影--U版.mkv")
+
+
 class RenameRuleTest(unittest.TestCase):
     def test_global_regex_can_replace_brackets_with_empty_text(self):
         rules = rss_rename.parse_rename_rules(r"/[\[\]]/g =>")
@@ -243,6 +267,62 @@ class RenamePlanTest(unittest.TestCase):
                 add_cn=False,
                 add_fx=False,
             )
+
+
+class TaskNameSyncTest(unittest.TestCase):
+    def sync(self, paths, *, name="Old.Pack", **options):
+        class Gateway:
+            current = name
+            calls = []
+
+            def get_torrent_name(self, _server, _hash):
+                return self.current
+
+            def rename_torrent_name(self, _server, _hash, value):
+                self.calls.append(value)
+                self.current = value
+
+        gateway = Gateway()
+        result = rss_rename.QbSourceRenameService(gateway, sleeper=lambda _: None).sync_task_name(
+            None, "hash", source_result={"status": "renamed", "final_files": [
+                {"name": path} for path in paths
+            ]}, rss_title="", rename_enabled=True, rename_rules=options.get("rules", ""),
+            add_chinese_title=False,
+        )
+        return result, gateway
+
+    def test_single_file_uses_final_path_without_reapplying_rules(self):
+        result, gateway = self.sync(["New.Movie.mkv"], rules="New => New.New")
+        self.assertEqual(gateway.current, "New.Movie.mkv")
+        self.assertEqual(result["status"], "renamed")
+
+    def test_season_and_movie_versions_use_shared_root(self):
+        for paths in (["Series.S01/E01.mkv", "Series.S01/E02.mkv"],
+                      ["Movie.Pack/Extended.mkv", "Movie.Pack/Theatrical.mkv"]):
+            with self.subTest(paths=paths):
+                result, gateway = self.sync(paths)
+                self.assertEqual(gateway.current, paths[0].split("/")[0])
+                self.assertEqual(result["status"], "renamed")
+
+    def test_flat_or_mixed_pack_transforms_pack_name_not_first_movie(self):
+        for paths in (["Extended.mkv", "Theatrical.mkv"], ["Movie/E01.mkv", "readme.txt"]):
+            result, gateway = self.sync(paths, rules="Old => New")
+            self.assertEqual(gateway.current, "New.Pack")
+
+    def test_already_matching_name_is_not_written(self):
+        result, gateway = self.sync(["Movie.mkv"], name="Movie.mkv")
+        self.assertEqual(result["status"], "unchanged")
+        self.assertEqual(gateway.calls, [])
+
+    def test_failed_confirmation_gate_only_releases_for_exact_target(self):
+        history = {"payload": {"source_rename": {"task_name": {
+            "status": "failed", "name": "New.Pack",
+        }}}}
+        self.assertTrue(rss_rename.task_name_sync_pending(history, "Old.Pack"))
+        self.assertFalse(rss_rename.task_name_sync_pending(history, "New.Pack"))
+        self.assertFalse(rss_rename.task_name_sync_pending({}, "Old.Pack"))
+        history["payload"]["source_rename"]["task_name"]["name"] = ""
+        self.assertTrue(rss_rename.task_name_sync_pending(history, ""))
 
 
 class RenameExecutionTest(unittest.TestCase):

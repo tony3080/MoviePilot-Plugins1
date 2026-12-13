@@ -5,20 +5,22 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import re
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 _SQLITE_WRITE_LOCK = threading.RLock()
+_TORRENT_LIFECYCLE_LOCKS = tuple(threading.RLock() for _ in range(64))
 
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 15
 
 _BACKGROUND_TASK_FAILURE_SQL = """(
     state IN ('failed', 'partial')
@@ -35,6 +37,57 @@ _BACKGROUND_TASK_FAILURE_SQL = """(
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def analysis_summary(item, mappings, rows, *, enabled=None, intro_enabled=None):
+    """Summarize saved results without reading payloads, fingerprints or files."""
+    saved = (item.get("details") or {}).get("media_analysis") or {}
+    failures = dict(saved.get("metadata_errors") or {})
+    by_index = {int(row["file_index"]): row for row in rows}
+    required = {
+        int(row["file_index"]) for row in mappings
+        if not row.get("inventory_exists") or int(row["file_index"]) in by_index
+    }
+    failures = {key: value for key, value in failures.items() if int(key) in required}
+    ready = required.intersection(by_index).difference(int(key) for key in failures)
+    metadata_errors = list(failures.values())
+    intro_errors = [by_index[index]["error"] for index in ready if by_index[index].get("error")]
+    matched = sum(bool(by_index[index].get("intro_ready")) for index in ready)
+    unmatched = sum(by_index[index].get("state") == "no_intro"
+                    and not by_index[index].get("error") for index in ready)
+    total = len(required)
+    movie = str(item.get("media_type") or "").lower() in {"movie", "电影"}
+    enabled = saved.get("enabled") if enabled is None else enabled
+    intro_enabled = saved.get("intro_enabled") if intro_enabled is None else intro_enabled
+    metadata_state = "failed" if metadata_errors else (
+        "ready" if total and len(ready) == total else "pending"
+    )
+    intro_state = "not_applicable" if movie else (
+        "disabled" if intro_enabled is False else (
+            "failed" if intro_errors else (
+                "ready" if total and matched == total else (
+                    "no_intro" if total and matched + unmatched == total else "pending"
+                )
+            )
+        )
+    )
+    return {
+        **saved,
+        "enabled": enabled,
+        "intro_enabled": intro_enabled,
+        "files": len(ready),
+        "waiting_peers": max(0, len(ready) - matched - unmatched) if not movie else 0,
+        "state": "failed" if metadata_errors or intro_errors else (
+            "waiting_peers" if intro_state == "pending" else "ready"
+        ),
+        "error": (metadata_errors + intro_errors or [""])[0],
+        "metadata_errors": failures,
+        "metadata": {"state": metadata_state, "completed": len(ready), "total": total,
+                     "error": (metadata_errors or [""])[0]},
+        "intro": {"state": intro_state, "completed": matched + unmatched, "total": total,
+                  "matched": matched, "unmatched": unmatched,
+                  "error": (intro_errors or [""])[0]},
+    }
 
 
 def _path_identity(value: object) -> str:
@@ -78,6 +131,21 @@ def _source_url(value: object) -> str:
         return ""
 
 
+class _ReadRetryConnection(sqlite3.Connection):
+    retry_read = None
+
+    def execute(self, sql, parameters=()):
+        operation = lambda: super(_ReadRetryConnection, self).execute(sql, parameters)
+        words = sql.lstrip().split(None, 1)
+        # Never replay a transaction body or a statement that can write.
+        if (
+            self.retry_read is not None and not self.in_transaction
+            and words and words[0].upper() in {"SELECT", "EXPLAIN"}
+        ):
+            return self.retry_read(operation)
+        return operation()
+
+
 class SQLiteStore:
     """Small repository layer with one connection per operation."""
 
@@ -90,14 +158,24 @@ class SQLiteStore:
         self._busy_timeout_ms = 10000
         self._write_retry_delays = (0.1, 0.25, 0.5, 1.0)
         self.on_media_files_changed = None
+        self.media_analysis = None
 
     def _open_connection(self) -> sqlite3.Connection:
-        timeout_seconds = max(1.0, self._busy_timeout_ms / 1000)
-        connection = sqlite3.connect(self.path, timeout=timeout_seconds)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute(f"PRAGMA busy_timeout = {int(self._busy_timeout_ms)}")
-        return connection
+        def open_once():
+            connection = sqlite3.connect(
+                self.path, timeout=max(0.001, self._busy_timeout_ms / 1000),
+                factory=_ReadRetryConnection,
+            )
+            try:
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys = ON")
+                connection.execute(f"PRAGMA busy_timeout = {int(self._busy_timeout_ms)}")
+                connection.retry_read = self._retry_busy
+                return connection
+            except Exception:
+                connection.close()
+                raise
+        return self._retry_busy(open_once)
 
     @staticmethod
     def is_busy_error(error: BaseException) -> bool:
@@ -116,7 +194,7 @@ class SQLiteStore:
             except sqlite3.OperationalError as error:
                 if not self.is_busy_error(error) or index + 1 >= len(delays):
                     raise
-        raise RuntimeError("SQLite 写入重试状态异常")
+        raise RuntimeError("SQLite 锁等待重试状态异常")
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
@@ -177,8 +255,80 @@ class SQLiteStore:
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS analysis_card_tokens (
+                        media_id TEXT PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE,
+                        token TEXT NOT NULL DEFAULT (lower(hex(randomblob(16))))
+                    );
+                    INSERT OR IGNORE INTO analysis_card_tokens(media_id) SELECT id FROM media_items;
+                    CREATE TRIGGER IF NOT EXISTS analysis_new_card AFTER INSERT ON media_items
+                    BEGIN
+                        INSERT OR IGNORE INTO analysis_card_tokens(media_id) VALUES (NEW.id);
+                    END;
+                    CREATE TABLE IF NOT EXISTS media_analysis_files (
+                        identity_key TEXT PRIMARY KEY,
+                        base_json TEXT NOT NULL,
+                        fingerprint BLOB,
+                        fingerprint_json TEXT NOT NULL DEFAULT '{}',
+                        source_path TEXT NOT NULL,
+                        version INTEGER NOT NULL,
+                        probe_data BLOB,
+                        metadata_version INTEGER NOT NULL DEFAULT 0,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS media_analysis_links (
+                        media_id TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+                        file_index INTEGER NOT NULL,
+                        identity_key TEXT NOT NULL REFERENCES media_analysis_files(identity_key),
+                        group_key TEXT NOT NULL DEFAULT '',
+                        mapping_json TEXT NOT NULL,
+                        intro_json TEXT NOT NULL DEFAULT '{}',
+                        payload_json TEXT NOT NULL,
+                        state TEXT NOT NULL,
+                        error TEXT NOT NULL DEFAULT '',
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY(media_id, file_index)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_analysis_group
+                        ON media_analysis_links(group_key, media_id, file_index);
+                    CREATE INDEX IF NOT EXISTS idx_analysis_identity
+                        ON media_analysis_links(identity_key);
+                    CREATE TRIGGER IF NOT EXISTS analysis_remove_unused_file
+                    AFTER DELETE ON media_analysis_links
+                    BEGIN
+                        DELETE FROM media_analysis_files
+                        WHERE identity_key = OLD.identity_key AND NOT EXISTS (
+                            SELECT 1 FROM media_analysis_links WHERE identity_key = OLD.identity_key
+                        );
+                    END;
+                    CREATE TABLE IF NOT EXISTS media_analysis_outputs (
+                        operation_id TEXT NOT NULL,
+                        media_id TEXT NOT NULL,
+                        file_index INTEGER NOT NULL,
+                        path TEXT NOT NULL,
+                        content_hash TEXT NOT NULL,
+                        previous_data BLOB,
+                        state TEXT NOT NULL DEFAULT 'staged',
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY(operation_id, path)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_analysis_output_media
+                        ON media_analysis_outputs(media_id, state);
+                    CREATE TRIGGER IF NOT EXISTS analysis_remove_finished_outputs
+                    AFTER DELETE ON media_items
+                    BEGIN
+                        DELETE FROM media_analysis_outputs
+                        WHERE media_id=OLD.id AND state IN ('committed', 'rolled_back', 'preserved');
+                    END;
                     CREATE INDEX IF NOT EXISTS idx_media_items_state
                         ON media_items(state, updated_at DESC);
+                    CREATE INDEX IF NOT EXISTS idx_media_items_state_type
+                        ON media_items(state, media_type, updated_at DESC);
+                    CREATE INDEX IF NOT EXISTS idx_media_items_category
+                        ON media_items(category);
+                    CREATE INDEX IF NOT EXISTS idx_media_items_import_task
+                        ON media_items(
+                            json_extract(details_json, '$.import_control.task_id')
+                        );
 
                     CREATE TABLE IF NOT EXISTS torrent_snapshots (
                         downloader_id TEXT NOT NULL,
@@ -391,6 +541,15 @@ class SQLiteStore:
                 self._migrate_v6(connection)
                 self._migrate_v7(connection)
                 self._migrate_v8(connection)
+                analysis_columns = {row[1] for row in connection.execute(
+                    "PRAGMA table_info(media_analysis_files)"
+                )}
+                if "probe_data" not in analysis_columns:
+                    connection.execute("ALTER TABLE media_analysis_files ADD COLUMN probe_data BLOB")
+                if "metadata_version" not in analysis_columns:
+                    connection.execute(
+                        "ALTER TABLE media_analysis_files ADD COLUMN metadata_version INTEGER NOT NULL DEFAULT 0"
+                    )
                 connection.execute("""
                     CREATE TABLE IF NOT EXISTS file_hashes (
                         identity_key TEXT PRIMARY KEY,
@@ -437,10 +596,136 @@ class SQLiteStore:
                     connection.execute(
                         "INSERT OR IGNORE INTO file_source_backfill SELECT id FROM media_items"
                     )
+                hash_paths_exist = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='file_hash_paths'"
+                ).fetchone()
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS file_hash_paths (
+                        source_path TEXT PRIMARY KEY,
+                        identity_key TEXT NOT NULL DEFAULT '',
+                        error TEXT NOT NULL DEFAULT ''
+                    )
+                """)
+                if not hash_paths_exist:
+                    connection.execute("""
+                        INSERT OR IGNORE INTO file_hash_paths(source_path, identity_key)
+                        SELECT source_path, identity_key FROM file_hashes
+                        ORDER BY updated_at DESC
+                    """)
+                    connection.execute(
+                        "INSERT OR IGNORE INTO file_source_backfill SELECT id FROM media_items"
+                    )
+                self._migrate_v15(connection)
                 connection.execute(
                     "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                     (SCHEMA_VERSION, utc_now()),
                 )
+
+    @staticmethod
+    def _migrate_v15(connection: sqlite3.Connection) -> None:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS torrent_cleanup_states (
+                downloader_id TEXT NOT NULL,
+                info_hash TEXT NOT NULL,
+                cleaned_at TEXT NOT NULL,
+                action TEXT NOT NULL,
+                media_id TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (downloader_id, info_hash)
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_audit_log_entity_action
+            ON audit_log(entity_type, entity_id, action)
+        """)
+        if connection.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = 15"
+        ).fetchone():
+            return
+        # Old HR records retain explicit cleanup receipts even after RSS archiving.
+        for row in connection.execute("""
+            SELECT downloader_id, info_hash, details_json, updated_at
+            FROM hr_torrents WHERE downstream_state = 'cleaned_after_inventory'
+        """).fetchall():
+            try:
+                details = json.loads(row["details_json"] or "{}")
+            except (TypeError, ValueError):
+                details = {}
+            cleaned_at = (details.get("downstream_cleanup") or {}).get("completed_at")
+            connection.execute("""
+                INSERT OR IGNORE INTO torrent_cleanup_states
+                    (downloader_id, info_hash, cleaned_at, action)
+                VALUES (?, ?, ?, 'legacy_inventory_cleanup')
+            """, (row["downloader_id"], row["info_hash"].lower(),
+                  cleaned_at or row["updated_at"]))
+
+    @staticmethod
+    def torrent_lifecycle_lock(downloader_id: object, info_hash: object):
+        identity = (str(downloader_id or "").strip(), str(info_hash or "").strip().lower())
+        return _TORRENT_LIFECYCLE_LOCKS[hash(identity) % len(_TORRENT_LIFECYCLE_LOCKS)]
+
+    def get_torrent_cleanup(self, downloader_id: object, info_hash: object) -> Optional[Dict[str, Any]]:
+        with self.connection() as connection:
+            row = connection.execute("""
+                SELECT * FROM torrent_cleanup_states
+                WHERE downloader_id = ? AND info_hash = ?
+            """, (str(downloader_id or "").strip(),
+                  str(info_hash or "").strip().lower())).fetchone()
+        return dict(row) if row else None
+
+    def record_audit(self, action: str, entity_type: str, entity_id: str,
+                     summary: str, details: Dict[str, Any], *, once: bool = False) -> bool:
+        with self.write_connection() as connection:
+            if once and connection.execute("""
+                SELECT 1 FROM audit_log
+                WHERE entity_type = ? AND entity_id = ? AND action = ? LIMIT 1
+            """, (entity_type, entity_id, action)).fetchone():
+                return False
+            connection.execute("""
+                INSERT INTO audit_log(action, actor, entity_type, entity_id,
+                                      summary, details_json, created_at)
+                VALUES (?, 'plugin', ?, ?, ?, ?, ?)
+            """, (action, entity_type, entity_id, summary, self._json_dump(details), utc_now()))
+        return True
+
+    def audit_media_cleanup(self, item: Dict[str, Any], action: str,
+                            mappings: Sequence[Dict[str, Any]], result: Dict[str, Any],
+                            *, state: str) -> None:
+        downloader = str(item.get("downloader_id") or "").strip()
+        info_hash = str(item.get("info_hash") or "").strip().lower()
+        now = utc_now()
+        details = {
+            "operation": action, "state": state, "title": item.get("title") or "",
+            "source_path": item.get("source_path") or "",
+            "downloader_id": downloader, "info_hash": info_hash,
+            "files": [{key: row.get(key) for key in (
+                "file_index", "current_source_path", "local_hardlink_path"
+            )} | {"qb_source_path": (row.get("details") or {}).get("qb_source_path", "")}
+                for row in mappings],
+            "result": {key: (re.sub(r"https?://[^\s]+", "[URL]", value)
+                             if isinstance(value, str) else value)
+                       for key, value in result.items()},
+        }
+        with self.write_connection() as connection:
+            connection.execute("""
+                INSERT INTO audit_log(action, actor, entity_type, entity_id,
+                                      summary, details_json, created_at)
+                VALUES (?, 'user', 'media', ?, ?, ?, ?)
+            """, ("media_cleanup_" + state, str(item.get("id") or ""),
+                  action + ": " + state, self._json_dump(details), now))
+            if state != "succeeded" or action not in {"delete_source", "delete_both"}:
+                return
+            siblings = connection.execute("""
+                SELECT 1 FROM media_items
+                WHERE downloader_id = ? AND info_hash = ? AND id != ? LIMIT 1
+            """, (downloader, info_hash, str(item.get("id") or ""))).fetchone()
+            if siblings or not downloader or not info_hash:
+                return
+            connection.execute("""
+                INSERT OR IGNORE INTO torrent_cleanup_states
+                    (downloader_id, info_hash, cleaned_at, action, media_id)
+                VALUES (?, ?, ?, ?, ?)
+            """, (downloader, info_hash, now, action, str(item.get("id") or "")))
+            self._archive_rss_history_for_torrent(connection, downloader, info_hash)
 
     @staticmethod
     def _migrate_v2(connection: sqlite3.Connection) -> None:
@@ -499,8 +784,16 @@ class SQLiteStore:
                 ON file_mappings(media_id, state, updated_at DESC);
             """
         )
+        # A completed movie torrent may contain several editions. Each
+        # edition has its own media card, so downloader/hash is not unique.
+        indexes = connection.execute("PRAGMA index_list(media_items)").fetchall()
+        if any(
+            row["name"] == "idx_media_items_downloader_hash" and row["unique"]
+            for row in indexes
+        ):
+            connection.execute("DROP INDEX idx_media_items_downloader_hash")
         connection.execute(
-            """CREATE UNIQUE INDEX IF NOT EXISTS idx_media_items_downloader_hash
+            """CREATE INDEX IF NOT EXISTS idx_media_items_downloader_hash
                ON media_items(downloader_id, info_hash)
                WHERE downloader_id != '' AND info_hash != ''"""
         )
@@ -780,12 +1073,112 @@ class SQLiteStore:
                 count_params,
             ).fetchall()
         result = self._result(rows, total, safe_offset, safe_limit)
+        self.decorate_analysis_status(result["items"])
         result["state_counts"] = {
             str(row["state"] or ""): int(row["item_count"] or 0)
             for row in state_rows
             if str(row["state"] or "")
         }
         return result
+
+    def decorate_analysis_status(self, items):
+        """Read status for this page only; never load audio fingerprints or JSON payloads."""
+        ids = [item["id"] for item in items]
+        if not ids:
+            return
+        placeholders = ",".join("?" for _ in ids)
+        mappings, analyses = {}, {}
+        with self.connection() as connection:
+            for row in connection.execute(
+                f"""SELECT media_id, file_index, inventory_exists, current_source_path FROM file_mappings
+                    WHERE media_id IN ({placeholders})""", ids,
+            ):
+                mappings.setdefault(row["media_id"], []).append(dict(row))
+            for row in connection.execute(
+                f"""SELECT media_id, file_index, error, state,
+                           (json_extract(intro_json, '$.end') >
+                            json_extract(intro_json, '$.start')) AS intro_ready
+                    FROM media_analysis_links WHERE media_id IN ({placeholders})""", ids,
+            ):
+                analyses.setdefault(row["media_id"], []).append(dict(row))
+        for item in items:
+            item.setdefault("details", {})["media_analysis"] = analysis_summary(
+                item, mappings.get(item["id"], []), analyses.get(item["id"], []),
+            )
+        self.decorate_hash_status(items, mappings=mappings)
+
+    def decorate_hash_status(self, items, *, mappings=None):
+        """Read saved hash outcomes for this page; never stat or hash media here."""
+        if mappings is None:
+            mappings = {}
+            ids = list(dict.fromkeys(
+                item.get("media_id") or item.get("id") for item in items
+                if item.get("media_id") or item.get("id")
+            ))
+            if ids:
+                with self.connection() as connection:
+                    placeholders = ",".join("?" for _ in ids)
+                    for row in connection.execute(
+                        f"""SELECT media_id, inventory_exists, current_source_path
+                            FROM file_mappings WHERE media_id IN ({placeholders})""", ids,
+                    ):
+                        mappings.setdefault(row["media_id"], []).append(dict(row))
+        files_by_item = []
+        for item in items:
+            details = item.get("details") or {}
+            files = mappings.get(item.get("media_id") or item.get("id"), [])
+            if not files:
+                files = details.get("file_mappings") or [
+                    {"current_source_path": path} for path in details.get("source_files") or []
+                    if isinstance(path, str)
+                ]
+            files_by_item.append(files)
+        paths = sorted({
+            str(row["current_source_path"]) for files in files_by_item for row in files
+            if row.get("current_source_path")
+        })
+        saved = {}
+        with self.connection() as connection:
+            for offset in range(0, len(paths), 200):
+                batch = paths[offset:offset + 200]
+                placeholders = ",".join("?" for _ in batch)
+                for row in connection.execute(
+                    f"""SELECT p.source_path, p.error, length(h.sha1)=40 AS ready
+                        FROM file_hash_paths p LEFT JOIN file_hashes h USING(identity_key)
+                        WHERE p.source_path IN ({placeholders})""", batch,
+                ):
+                    saved[row["source_path"]] = dict(row)
+        for item, files in zip(items, files_by_item):
+            completed = failed = skipped = 0
+            errors = []
+            for row in files:
+                status = saved.get(str(row.get("current_source_path") or ""), {})
+                if status.get("ready"):
+                    completed += 1
+                elif row.get("inventory_exists"):
+                    skipped += 1
+                elif status.get("error"):
+                    failed += 1
+                    errors.append(status["error"])
+            total = len(files) - skipped
+            item.setdefault("details", {})["sha1_status"] = {
+                "state": "failed" if failed else (
+                    "ready" if total and completed == total else "pending"
+                ),
+                "completed": completed, "total": total, "failed": failed,
+                "skipped": skipped, "error": (errors or [""])[0],
+            }
+
+    def list_media_categories(self) -> List[str]:
+        """Return the current distinct media categories without loading media rows."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                """SELECT DISTINCT category
+                   FROM media_items
+                   WHERE trim(category) != ''
+                   ORDER BY category COLLATE NOCASE ASC"""
+            ).fetchall()
+        return [str(row["category"]).strip() for row in rows]
 
     def get_media_item(self, media_id: object) -> Optional[Dict[str, Any]]:
         with self.connection() as connection:
@@ -794,6 +1187,22 @@ class SQLiteStore:
                 (str(media_id or "").strip(),),
             ).fetchone()
         return self._decode_row(row) if row else None
+
+    def list_media_for_torrent(
+        self, downloader_id: object, info_hash: object
+    ) -> List[Dict[str, Any]]:
+        downloader = str(downloader_id or "").strip()
+        normalized_hash = str(info_hash or "").strip().lower()
+        if not downloader or not normalized_hash:
+            return []
+        with self.connection() as connection:
+            rows = connection.execute(
+                """SELECT * FROM media_items
+                   WHERE downloader_id = ? AND info_hash = ?
+                   ORDER BY created_at ASC, id ASC""",
+                (downloader, normalized_hash),
+            ).fetchall()
+        return [self._decode_row(row) for row in rows]
 
     def mark_unidentified(
         self,
@@ -952,7 +1361,8 @@ class SQLiteStore:
             details = dict(item.get("details") or {})
             if not details.get("file_mappings"):
                 details["file_mappings"] = self.list_file_mappings(
-                    item.get("downloader_id"), item.get("info_hash")
+                    item.get("downloader_id"), item.get("info_hash"),
+                    media_id=identity,
                 )
                 item["details"] = details
             self.preserve_file_sources(item)
@@ -1058,12 +1468,17 @@ class SQLiteStore:
                 return {"media": 0, "history": 0, "torrents": 0, "jobs": 0}
             downloader_id = str(row["downloader_id"] or "").strip()
             info_hash = str(row["info_hash"] or "").strip().lower()
-            history = self._archive_rss_history_for_torrent(
+            siblings = connection.execute(
+                """SELECT 1 FROM media_items
+                   WHERE downloader_id = ? AND info_hash = ? AND id != ? LIMIT 1""",
+                (downloader_id, info_hash, identity),
+            ).fetchone()
+            history = 0 if siblings else self._archive_rss_history_for_torrent(
                 connection, downloader_id, info_hash
             )
             torrents = 0
             jobs = 0
-            if downloader_id and info_hash:
+            if downloader_id and info_hash and not siblings:
                 torrents = int(connection.execute(
                     """DELETE FROM torrent_snapshots
                        WHERE downloader_id = ? AND info_hash = ?""",
@@ -1154,6 +1569,7 @@ class SQLiteStore:
                 count_params,
             ).fetchone()
         result = self._result(rows, total, safe_offset, safe_limit)
+        self.decorate_hash_status(result["items"])
         result["view_counts"] = {
             "existing": int(view_counts["existing_count"] or 0),
             "pending": int(view_counts["pending_count"] or 0),
@@ -1490,7 +1906,10 @@ class SQLiteStore:
                 values,
             )
 
-    def upsert_media_item(self, record: Dict[str, Any], *, prepare_hashes: bool = False) -> None:
+    def upsert_media_item(
+        self, record: Dict[str, Any], *, prepare_hashes: bool = False,
+        _connection: Optional[sqlite3.Connection] = None,
+    ) -> None:
         source_records = self._file_source_records(record)
         now = record.get("updated_at") or utc_now()
         values = (
@@ -1504,7 +1923,7 @@ class SQLiteStore:
             self._json_dump(record.get("details") or {}),
             record.get("created_at") or now, now,
         )
-        with self.write_connection() as connection:
+        with (nullcontext(_connection) if _connection is not None else self.write_connection()) as connection:
             mappings = (record.get("details") or {}).get("file_mappings") or []
             paths = list(dict.fromkeys(
                 str(row["current_source_path"]) for row in mappings
@@ -1542,8 +1961,41 @@ class SQLiteStore:
                 values,
             )
             self._save_file_source_records(connection, source_records)
-        if prepared and paths:
+            self._sync_analysis_context(connection, record)
+        if prepared and paths and _connection is None:
             self._notify_media_files_changed(record["id"])
+
+    def save_movie_edition_records(
+        self, records: List[Dict[str, Any]], *, prepare_hashes: bool = False,
+    ) -> None:
+        """Commit cards and mapping ownership together before scheduling hashes."""
+        if not records:
+            return
+        downloader, info_hash = records[0]["downloader_id"], records[0]["info_hash"]
+        if any(
+            row["downloader_id"] != downloader or row["info_hash"] != info_hash
+            for row in records
+        ):
+            raise ValueError("版本卡片必须属于同一下载任务")
+        new_ids = [
+            row["id"] for row in records if not self.get_media_item(row["id"])
+        ]
+        with self.write_connection() as connection:
+            for row in records:
+                self.upsert_media_item(
+                    row, prepare_hashes=prepare_hashes, _connection=connection
+                )
+            self.replace_file_mappings(
+                downloader, info_hash, [
+                    mapping for row in records
+                    for mapping in (row.get("details") or {}).get("file_mappings") or []
+                ],
+                _connection=connection,
+            )
+        if prepare_hashes:
+            for media_id in new_ids:
+                if self.initial_hash_paths(media_id):
+                    self._notify_media_files_changed(media_id)
 
     def _notify_media_files_changed(self, media_id: object) -> None:
         if callable(self.on_media_files_changed):
@@ -1570,6 +2022,240 @@ class SQLiteStore:
                 "UPDATE media_hash_preparations SET state='done' WHERE media_id=?", (media_id,)
             )
 
+    @staticmethod
+    def analysis_group(item, mapping):
+        if str(item.get("media_type") or "").lower() not in {"tv", "series", "电视剧", "剧集"}:
+            return ""
+        if not item.get("tmdb_id") or item.get("season") is None:
+            return ""
+        recognition = (mapping.get("details") or {}).get("recognition") or {}
+        expected = ((item.get("details") or {}).get("inventory_plan") or {}).get("expected_files") or []
+        for row in expected:
+            if int(row.get("file_index", row.get("index", -1))) == int(mapping.get("file_index", 0)):
+                recognition = row.get("recognition") or recognition
+                break
+        return json.dumps([
+            int(item["tmdb_id"]), int(item["season"]),
+            str(recognition.get("customization") or ""),
+        ], ensure_ascii=False)
+
+    def _sync_analysis_context(self, connection, item, mappings=None):
+        """Only rebind saved data; recognition must never start disk analysis."""
+        media_id = str(item.get("id") or "")
+        if not media_id:
+            return
+        mappings = (
+            (item.get("details") or {}).get("file_mappings") or []
+        ) if mappings is None else mappings
+        by_index = {int(row.get("file_index", 0)): row for row in mappings}
+        rows = connection.execute(
+            "SELECT * FROM media_analysis_links WHERE media_id=?", (media_id,)
+        ).fetchall()
+        for row in rows:
+            mapping = by_index.get(row["file_index"]) or json.loads(row["mapping_json"])
+            group = self.analysis_group(item, mapping)
+            payload = json.loads(row["payload_json"])
+            name = mapping.get("new_rel") or mapping.get("inventory_path")
+            if name:
+                payload[0]["MediaSourceInfo"]["Name"] = Path(name).stem
+            changed = group != row["group_key"]
+            if changed:
+                payload[0].pop("ZeroFingerprintConfidence", None)
+                payload[0]["Chapters"] = [
+                    entry for entry in payload[0].get("Chapters") or []
+                    if entry.get("MarkerType") not in {"IntroStart", "IntroEnd"}
+                ]
+            connection.execute(
+                """UPDATE media_analysis_links SET group_key=?, mapping_json=?,
+                   payload_json=?, intro_json=?, state=?, updated_at=?
+                   WHERE media_id=? AND file_index=?""",
+                (group, self._json_dump(mapping), self._json_dump(payload),
+                 "{}" if changed else row["intro_json"],
+                 "waiting_peers" if changed and group else (
+                     "ready" if changed else row["state"]
+                 ), utc_now(), media_id, row["file_index"]),
+            )
+
+    def analysis_token(self, media_id):
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT token FROM analysis_card_tokens WHERE media_id=?", (media_id,)
+            ).fetchone()
+        return row["token"] if row else ""
+
+    def get_analysis_file(self, identity_key):
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM media_analysis_files WHERE identity_key=?", (identity_key,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_analysis(self, media_id):
+        with self.connection() as connection:
+            return [dict(row) for row in connection.execute(
+                """SELECT l.*, f.base_json, f.fingerprint, f.fingerprint_json,
+                          f.source_path, f.version
+                   FROM media_analysis_links l JOIN media_analysis_files f USING(identity_key)
+                   WHERE l.media_id=? ORDER BY l.file_index""", (media_id,)
+            ).fetchall()]
+
+    def save_analysis(self, media_id, token, mapping, identity_key, data, *, reset_intro=False):
+        with self.write_connection() as connection:
+            current = connection.execute(
+                """SELECT m.* FROM media_items m JOIN analysis_card_tokens t ON t.media_id=m.id
+                   WHERE m.id=? AND t.token=?""", (media_id, token)
+            ).fetchone()
+            if current is None:
+                return False
+            item = self._decode_row(current)
+            group = self.analysis_group(item, mapping)
+            # Do not REPLACE: replacing a shared file would break foreign keys.
+            connection.execute(
+                """INSERT INTO media_analysis_files
+                   (identity_key, base_json, fingerprint, fingerprint_json, source_path, version,
+                    probe_data, metadata_version, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(identity_key) DO UPDATE SET
+                   base_json=excluded.base_json, fingerprint=excluded.fingerprint,
+                   fingerprint_json=excluded.fingerprint_json, source_path=excluded.source_path,
+                   version=excluded.version,
+                   probe_data=COALESCE(excluded.probe_data, media_analysis_files.probe_data),
+                   metadata_version=excluded.metadata_version, updated_at=excluded.updated_at""",
+                (identity_key, data["base_json"], data.get("fingerprint"),
+                 data.get("fingerprint_json", "{}"), data["source_path"],
+                 data["version"], data.get("probe_data"), data.get("metadata_version", 0), utc_now()),
+            )
+            payload = json.loads(data["base_json"])
+            payload[0]["MediaSourceInfo"]["Name"] = Path(
+                mapping.get("new_rel") or mapping.get("inventory_path") or data["source_path"]
+            ).stem
+            old = connection.execute(
+                "SELECT * FROM media_analysis_links WHERE media_id=? AND file_index=?",
+                (media_id, int(mapping.get("file_index", 0))),
+            ).fetchone()
+            same = (not reset_intro and old is not None
+                    and old["identity_key"] == identity_key and old["group_key"] == group)
+            intro = old["intro_json"] if same else "{}"
+            if same and json.loads(intro):
+                old_payload = json.loads(old["payload_json"])
+                payload[0]["Chapters"].extend(
+                    entry for entry in old_payload[0]["Chapters"]
+                    if entry.get("MarkerType") in {"IntroStart", "IntroEnd"}
+                )
+                payload[0]["Chapters"].sort(key=lambda entry: entry["StartPositionTicks"])
+                for index, entry in enumerate(payload[0]["Chapters"]):
+                    entry["ChapterIndex"] = index
+                if "ZeroFingerprintConfidence" in old_payload[0]:
+                    payload[0]["ZeroFingerprintConfidence"] = old_payload[0]["ZeroFingerprintConfidence"]
+            elif same and old["state"] == "no_intro" and data.get("fingerprint") and not data.get("error"):
+                payload[0]["ZeroFingerprintConfidence"] = True
+            connection.execute(
+                """INSERT INTO media_analysis_links
+                   (media_id, file_index, identity_key, group_key, mapping_json, intro_json,
+                    payload_json, state, error, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(media_id, file_index) DO UPDATE SET
+                   identity_key=excluded.identity_key, group_key=excluded.group_key,
+                   mapping_json=excluded.mapping_json, intro_json=excluded.intro_json,
+                   payload_json=excluded.payload_json, state=excluded.state,
+                   error=excluded.error, updated_at=excluded.updated_at""",
+                (media_id, int(mapping.get("file_index", 0)), identity_key, group,
+                 self._json_dump(mapping), intro, self._json_dump(payload),
+                 old["state"] if same and not data.get("error") else ("waiting_peers" if group else "ready"),
+                 data.get("error", ""), utc_now()),
+            )
+            if old is not None and old["identity_key"] != identity_key:
+                connection.execute(
+                    """DELETE FROM media_analysis_files WHERE identity_key=? AND NOT EXISTS
+                       (SELECT 1 FROM media_analysis_links WHERE identity_key=?)""",
+                    (old["identity_key"], old["identity_key"]),
+                )
+        return True
+
+    def analysis_peers(self, group, identity_key, limit=6, *, candidate_filter=None):
+        if not group or limit <= 0:
+            return []
+        peers, offset = [], 0
+        batch_size = max(32, limit) if candidate_filter else limit
+        with self.connection() as connection:
+            # Apply compatibility before the cap so recent, incompatible files
+            # cannot hide usable episodes further back in the same group.
+            while len(peers) < limit:
+                rows = connection.execute(
+                    """SELECT l.*, f.base_json, f.fingerprint, f.fingerprint_json,
+                              f.source_path, f.version
+                       FROM media_analysis_links l JOIN media_analysis_files f USING(identity_key)
+                       WHERE l.group_key=? AND l.identity_key!=? AND f.fingerprint IS NOT NULL
+                       GROUP BY l.identity_key
+                       ORDER BY l.updated_at DESC, l.identity_key LIMIT ? OFFSET ?""",
+                    (group, identity_key, batch_size, offset),
+                ).fetchall()
+                for row in rows:
+                    peer = dict(row)
+                    if candidate_filter is None or candidate_filter(peer):
+                        peers.append(peer)
+                        if len(peers) == limit:
+                            break
+                if len(rows) < batch_size:
+                    break
+                offset += len(rows)
+        return peers
+
+    def save_analysis_intro(self, row, intro, payload):
+        with self.write_connection() as connection:
+            return bool(connection.execute(
+                """UPDATE media_analysis_links SET intro_json=?, payload_json=?, state=?, error='', updated_at=?
+                   WHERE media_id=? AND file_index=? AND identity_key=? AND group_key=?
+                   AND (? OR (intro_json='{}' AND error='' AND mapping_json=?))""",
+                (self._json_dump(intro), self._json_dump(payload),
+                 "ready" if intro else "no_intro", utc_now(),
+                 row["media_id"], row["file_index"], row["identity_key"], row["group_key"],
+                 bool(intro), row["mapping_json"]),
+            ).rowcount)
+
+    def save_analysis_comparison_error(self, row, error):
+        with self.write_connection() as connection:
+            connection.execute(
+                """UPDATE media_analysis_links SET error=?, updated_at=?,
+                   state=CASE WHEN ? THEN 'waiting_peers' ELSE state END,
+                   payload_json=CASE WHEN ? THEN
+                       json_remove(payload_json, '$[0].ZeroFingerprintConfidence') ELSE payload_json END
+                   WHERE media_id=? AND file_index=? AND identity_key=? AND group_key=?
+                   AND intro_json='{}'""",
+                (str(error)[:1000], utc_now(), bool(error), bool(error), row["media_id"], row["file_index"],
+                 row["identity_key"], row["group_key"]),
+            )
+
+    def analysis_output_rows(self, media_id=None, states=None):
+        clauses, args = [], []
+        if media_id is not None:
+            clauses.append("media_id=?")
+            args.append(media_id)
+        if states:
+            clauses.append("state IN (" + ",".join("?" for _ in states) + ")")
+            args.extend(states)
+        with self.connection() as connection:
+            return [dict(row) for row in connection.execute(
+                "SELECT * FROM media_analysis_outputs"
+                + (" WHERE " + " AND ".join(clauses) if clauses else "")
+                + " ORDER BY created_at DESC, operation_id DESC", args,
+            ).fetchall()]
+
+    def stage_analysis_output(self, operation_id, media_id, file_index, path, content_hash, previous):
+        with self.write_connection() as connection:
+            connection.execute(
+                """INSERT INTO media_analysis_outputs
+                   (operation_id, media_id, file_index, path, content_hash, previous_data, state, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'staged', ?)""",
+                (operation_id, media_id, file_index, path, content_hash, previous, utc_now()),
+            )
+
+    def set_analysis_output_state(self, operation_id, path, state):
+        with self.write_connection() as connection:
+            connection.execute(
+                """UPDATE media_analysis_outputs SET state=?,
+                   previous_data=CASE WHEN ?='committed' THEN NULL ELSE previous_data END
+                   WHERE operation_id=? AND path=?""", (state, state, operation_id, path),
+            )
+
     def get_file_sha1(self, identity_key: str) -> str:
         with self.connection() as connection:
             row = connection.execute(
@@ -1588,6 +2274,47 @@ class SQLiteStore:
                       OR file_hashes.source_path != excluded.source_path
                       OR file_hashes.file_size != excluded.file_size""",
                 (identity_key, sha1, path, size, utc_now()),
+            )
+            self._save_hash_paths(connection, [(str(path), identity_key, "")], clear_errors=True)
+
+    @staticmethod
+    def _hash_path_records(paths):
+        records = []
+        for path in dict.fromkeys(str(path) for path in paths if path):
+            try:
+                records.append((path, file_identity(path)[2], ""))
+            except (OSError, ValueError, RuntimeError):
+                continue
+        return records
+
+    @staticmethod
+    def _save_hash_paths(connection, records, *, clear_errors=False):
+        connection.executemany(
+            """INSERT INTO file_hash_paths(source_path, identity_key, error) VALUES (?, ?, ?)
+               ON CONFLICT(source_path) DO UPDATE SET identity_key=excluded.identity_key,
+                   error=CASE WHEN ? OR file_hash_paths.identity_key != excluded.identity_key
+                              THEN excluded.error ELSE file_hash_paths.error END
+               WHERE file_hash_paths.identity_key != excluded.identity_key
+                  OR (? AND file_hash_paths.error != excluded.error)""",
+            [(*row, clear_errors, clear_errors) for row in records],
+        )
+
+    def save_file_hash_path(self, path, identity_key):
+        with self.write_connection() as connection:
+            self._save_hash_paths(connection, [(str(path), identity_key, "")], clear_errors=True)
+
+    def save_file_hash_error(self, path, error):
+        paths = {str(path)}
+        identity_key = ""
+        try:
+            source, _, identity_key = file_identity(path)
+            paths.add(str(source))
+        except (OSError, ValueError, RuntimeError):
+            pass
+        with self.write_connection() as connection:
+            self._save_hash_paths(
+                connection, [(value, identity_key, str(error)) for value in paths],
+                clear_errors=True,
             )
 
     @staticmethod
@@ -1652,9 +2379,14 @@ class SQLiteStore:
 
     def preserve_file_sources(self, record: Dict[str, Any]) -> None:
         records = self._file_source_records(record)
-        if records:
+        details = record.get("details") or {}
+        hash_paths = self._hash_path_records([
+            row.get("current_source_path") for row in details.get("file_mappings") or []
+        ] + [path for path in details.get("source_files") or [] if isinstance(path, str)])
+        if records or hash_paths:
             with self.write_connection() as connection:
                 self._save_file_source_records(connection, records)
+                self._save_hash_paths(connection, hash_paths)
 
     def find_file_sources(self, paths: Iterable[object]) -> Dict[str, Any]:
         identities = set()
@@ -1712,7 +2444,8 @@ class SQLiteStore:
                 if item:
                     if not (item.get("details") or {}).get("file_mappings"):
                         item.setdefault("details", {})["file_mappings"] = self.list_file_mappings(
-                            item.get("downloader_id"), item.get("info_hash")
+                            item.get("downloader_id"), item.get("info_hash"),
+                            media_id=item.get("id"),
                         )
                     self.preserve_file_sources(item)
                 with self.write_connection() as connection:
@@ -1742,15 +2475,24 @@ class SQLiteStore:
         downloader_id: object,
         info_hash: object,
         records: Iterable[Dict[str, Any]],
+        *,
+        media_id: object = "",
+        _connection: Optional[sqlite3.Connection] = None,
     ) -> List[Dict[str, Any]]:
         downloader = str(downloader_id or "").strip()
         normalized_hash = str(info_hash or "").strip().lower()
         if not downloader or not normalized_hash:
             raise ValueError("文件映射缺少下载器或 info-hash")
         now = utc_now()
+        records = list(records or [])
+        scoped_media_id = str(media_id or "").strip()
+        if scoped_media_id and any(
+            str(row.get("media_id") or "") != scoped_media_id for row in records
+        ):
+            raise ValueError("文件映射与当前卡片不匹配")
         prepared = []
         source_items = {}
-        for fallback_index, record in enumerate(records or []):
+        for fallback_index, record in enumerate(records):
             try:
                 file_index = int(record.get("file_index", fallback_index))
             except (TypeError, ValueError):
@@ -1786,11 +2528,30 @@ class SQLiteStore:
         source_records = [
             row for item in source_items.values() for row in self._file_source_records(item)
         ]
-        with self.write_connection() as connection:
-            connection.execute(
-                "DELETE FROM file_mappings WHERE downloader_id = ? AND info_hash = ?",
-                (downloader, normalized_hash),
-            )
+        hash_paths = self._hash_path_records(
+            row.get("current_source_path") for row in records
+        )
+        media_ids = {
+            str(record.get("media_id") or "").strip()
+            for record in records
+            if str(record.get("media_id") or "").strip()
+        }
+        if scoped_media_id:
+            media_ids.add(scoped_media_id)
+        with (nullcontext(_connection) if _connection is not None else self.write_connection()) as connection:
+            if media_ids:
+                placeholders = ",".join("?" for _ in media_ids)
+                connection.execute(
+                    f"""DELETE FROM file_mappings
+                        WHERE downloader_id = ? AND info_hash = ?
+                          AND media_id IN ({placeholders})""",
+                    (downloader, normalized_hash, *sorted(media_ids)),
+                )
+            else:
+                connection.execute(
+                    "DELETE FROM file_mappings WHERE downloader_id = ? AND info_hash = ?",
+                    (downloader, normalized_hash),
+                )
             connection.executemany(
                 """INSERT INTO file_mappings(
                     downloader_id, info_hash, file_index, media_id,
@@ -1801,24 +2562,53 @@ class SQLiteStore:
                 prepared,
             )
             self._save_file_source_records(connection, source_records)
+            self._save_hash_paths(connection, hash_paths)
+            for media_id in media_ids:
+                current = connection.execute("SELECT * FROM media_items WHERE id=?", (media_id,)).fetchone()
+                if current is not None:
+                    self._sync_analysis_context(
+                        connection, self._decode_row(current),
+                        [row for row in records if str(row.get("media_id") or "") == media_id],
+                    )
+            if _connection is not None:
+                rows = connection.execute(
+                    """SELECT * FROM file_mappings
+                       WHERE downloader_id = ? AND info_hash = ? ORDER BY file_index""",
+                    (downloader, normalized_hash),
+                ).fetchall()
+                return [self._decode_row(row) for row in rows]
+        if len(media_ids) == 1:
+            return self.list_file_mappings(
+                downloader, normalized_hash, media_id=next(iter(media_ids))
+            )
         return self.list_file_mappings(downloader, normalized_hash)
 
     def list_file_mappings(
         self,
         downloader_id: object,
         info_hash: object,
+        media_id: object = "",
     ) -> List[Dict[str, Any]]:
         downloader = str(downloader_id or "").strip()
         normalized_hash = str(info_hash or "").strip().lower()
         if not downloader or not normalized_hash:
             return []
+        normalized_media_id = str(media_id or "").strip()
         with self.connection() as connection:
-            rows = connection.execute(
-                """SELECT * FROM file_mappings
-                   WHERE downloader_id = ? AND info_hash = ?
-                   ORDER BY file_index""",
-                (downloader, normalized_hash),
-            ).fetchall()
+            if normalized_media_id:
+                rows = connection.execute(
+                    """SELECT * FROM file_mappings
+                       WHERE downloader_id = ? AND info_hash = ? AND media_id = ?
+                       ORDER BY file_index""",
+                    (downloader, normalized_hash, normalized_media_id),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """SELECT * FROM file_mappings
+                       WHERE downloader_id = ? AND info_hash = ?
+                       ORDER BY file_index""",
+                    (downloader, normalized_hash),
+                ).fetchall()
         return [self._decode_row(row) for row in rows]
 
     def next_media_in_state(self, state: object) -> Optional[Dict[str, Any]]:
@@ -2518,7 +3308,7 @@ class SQLiteStore:
         return found
 
     def latest_rss_history_for_torrent(
-        self, downloader_id: object, info_hash: object
+        self, downloader_id: object, info_hash: object, *, include_archived: bool = False
     ) -> Optional[Dict[str, Any]]:
         downloader = str(downloader_id or "").strip()
         normalized_hash = str(info_hash or "").strip().casefold()
@@ -2532,7 +3322,7 @@ class SQLiteStore:
                 """SELECT * FROM rss_history
                    WHERE status IN (
                        'queued', 'queued_warning', 'content_duplicate',
-                       'existing', 'processed'
+                       'existing', 'processed', CASE WHEN ? THEN 'archived' ELSE '' END
                      )
                      AND (
                        lower(content_key) = ?
@@ -2542,7 +3332,7 @@ class SQLiteStore:
                    ORDER BY CASE WHEN lower(content_key) = ? THEN 0 ELSE 1 END,
                             updated_at DESC
                    LIMIT 20""",
-                (exact_key, suffix, payload_pattern, exact_key),
+                (int(include_archived), exact_key, suffix, payload_pattern, exact_key),
             ).fetchall()
         for row in rows:
             item = self._decode_row(row)
@@ -2718,6 +3508,14 @@ class SQLiteStore:
                 "info_hash": normalized_hash,
                 "dedup_archived": True,
             }
+            for key in ("completion_processed", "completion_processed_at", "imported_to_library"):
+                if key in payload:
+                    compact_payload[key] = payload[key]
+            realtime = payload.get("realtime_hardlink") or {}
+            if realtime.get("state") == "linked":
+                compact_payload["realtime_hardlink"] = {
+                    "state": "linked", "completed_at": realtime.get("completed_at"),
+                }
             connection.execute(
                 """UPDATE rss_history
                    SET status = 'archived', title = '', reason = '',

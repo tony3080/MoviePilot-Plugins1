@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import copy
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -299,12 +300,106 @@ def normalize_markers(
     return f"{stem}-{marker_text}{suffix}"
 
 
+def task_name_sync_pending(history: Dict[str, Any], current_name: str) -> bool:
+    result = ((history.get("payload") or {}).get("source_rename") or {}).get("task_name") or {}
+    if result.get("status") != "failed":
+        return False
+    expected = str(result.get("name") or "").strip()
+    return not expected or expected != str(current_name or "").strip()
+
+
+def apply_edition_markers(name: str, labels: Dict[str, Any], file_index: object) -> str:
+    """Track only explicitly inserted words, keyed by the stable file index."""
+    stem, suffix = _split_extension(name, True)
+    ownership = labels.get("edition_added")
+    if not isinstance(ownership, dict):
+        ownership = {}
+        labels["edition_added"] = ownership
+    key = str(file_index)
+    owned = set(ownership.get(key) or [])
+    markers = []
+    for field, word, aliases in (
+        ("extended", "加长版", ("加长版",)),
+        ("directors_cut", "导剪版", ("导剪版", "导演剪辑版")),
+    ):
+        pattern = rf"(?<![^-._\s@]){re.escape(word)}(?=$|[-._\s@])"
+        if word in owned:
+            stem = re.sub(pattern, "", stem)
+        present = any(re.search(
+            rf"(?<![^-._\s@]){re.escape(alias)}(?=$|[-._\s@])", stem,
+        ) for alias in aliases)
+        if labels.get(field) and not present:
+            markers.append(word)
+    if owned:
+        stem = re.sub(r"-{2,}", "-", stem).strip("-")
+    if markers:
+        marker_text = "-".join(markers)
+        anchor = re.search(r"(?i)(?:^|[-._\s@])(?:REMUX|[A-Z0-9]+版)(?=$|[-._\s@])", stem)
+        if anchor:
+            prefix = stem[:anchor.start()].rstrip("-._ @")
+            tail = stem[anchor.start():].lstrip("-._ @")
+            stem = "-".join(part for part in (prefix, marker_text, tail) if part)
+        else:
+            stem = "-".join(part for part in (stem, marker_text) if part)
+        ownership[key] = markers
+    else:
+        ownership.pop(key, None)
+    result = stem + suffix
+    _validate_name(result)
+    return result
+
+
 class QbSourceRenameService:
     """Execute a rename plan against qB and re-read the authoritative paths."""
 
     def __init__(self, gateway: Any, sleeper: Any = None):
         self.gateway = gateway
         self.sleeper = sleeper or __import__("time").sleep
+
+    def sync_task_name(
+        self, server: Any, info_hash: str, *, source_result: Dict[str, Any],
+        rss_title: str, rename_enabled: bool, rename_rules: object,
+        add_chinese_title: bool, add_cn: bool = False, add_fx: bool = False,
+    ) -> Dict[str, Any]:
+        """Use confirmed paths, never an arbitrary episode or movie in a pack."""
+        if source_result.get("status") in {"failed", "skipped"}:
+            return {"status": "skipped"}
+        before = desired = ""
+        try:
+            before = self.gateway.get_torrent_name(server, info_hash)
+            paths = [
+                str(_file_payload(item).get("name") or "").replace("\\", "/")
+                for item in source_result.get("final_files") or []
+            ]
+            paths = [path for path in paths if path]
+            roots = {path.split("/", 1)[0] for path in paths}
+            if paths and all("/" in path for path in paths) and len(roots) == 1:
+                desired = next(iter(roots))
+            elif len(paths) == 1:
+                desired = paths[0]
+            else:
+                # Flat multi-file packs have no authoritative renamed root.
+                desired = transform_name(
+                    before, is_file=False,
+                    rules=parse_rename_rules(rename_rules) if rename_enabled else [],
+                    chinese_title=extract_chinese_title(rss_title) if add_chinese_title else "",
+                )
+                if add_cn or add_fx:
+                    desired = transform_name(desired, is_file=False, add_cn=add_cn, add_fx=add_fx)
+            if not desired or INVALID_NAME_CHARS.search(desired):
+                raise RssRenameError("无法确定有效的 qB 任务名称")
+            if before == desired:
+                return {"status": "unchanged", "old_name": before, "name": desired}
+            self.gateway.rename_torrent_name(server, info_hash, desired)
+            for poll in range(6):
+                if self.gateway.get_torrent_name(server, info_hash) == desired:
+                    return {"status": "renamed", "old_name": before, "name": desired}
+                if poll < 5:
+                    self.sleeper(0.2)
+            raise RssRenameError("qB 任务改名未落地，暂缓识别与自动下载")
+        except Exception as error:
+            return {"status": "failed", "old_name": before, "name": desired,
+                    "error": str(error)[:500]}
 
     def apply(
         self,
@@ -318,9 +413,12 @@ class QbSourceRenameService:
         add_cn: bool = False,
         add_fx: bool = False,
         remove_cn: bool = False,
+        edition_labels: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        editions = copy.deepcopy(edition_labels) if edition_labels is not None else None
         enabled = bool(
             rename_enabled or add_chinese_title or add_cn or add_fx or remove_cn
+            or editions and (editions.get("extended") or editions.get("directors_cut") or editions.get("edition_added"))
         )
         chinese_title = extract_chinese_title(rss_title) if add_chinese_title else ""
         rules = parse_rename_rules(rename_rules) if rename_enabled else []
@@ -346,6 +444,23 @@ class QbSourceRenameService:
             add_fx=add_fx,
             remove_cn=remove_cn,
         )
+        if editions is not None:
+            renamed = dict(file_ops)
+            file_ops = []
+            for index, item in enumerate(files):
+                payload = _file_payload(item)
+                old = payload["name"]
+                path = PurePosixPath(renamed.get(old, old))
+                if path.suffix.casefold() in {".avi", ".iso", ".m2ts", ".m4v", ".mkv", ".mov", ".mp4", ".rmvb", ".ts"}:
+                    file_index = payload.get("index")
+                    new = path.with_name(apply_edition_markers(
+                        path.name, editions, index if file_index is None else file_index,
+                    )).as_posix()
+                else:
+                    new = path.as_posix()
+                if new != old:
+                    file_ops.append((old, new))
+            _preflight_conflicts(file_ops, "文件", [_file_payload(item)["name"] for item in files])
         if not file_ops and not directory_ops:
             final_files, read_error = self._safe_list(server, info_hash)
             return self._result(
@@ -356,6 +471,7 @@ class QbSourceRenameService:
                 [],
                 final_files,
                 error=read_error,
+                edition_labels=editions if not read_error else None,
             )
 
         completed: List[Tuple[str, str, str]] = []
@@ -406,6 +522,7 @@ class QbSourceRenameService:
             file_ops,
             directory_ops,
             final_files,
+            edition_labels=editions,
         )
 
     def _rename_and_confirm(
@@ -551,6 +668,7 @@ class QbSourceRenameService:
         error: str = "",
         rolled_back: bool = False,
         rollback_errors: Sequence[str] = (),
+        edition_labels: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return {
             "status": status,
@@ -568,6 +686,7 @@ class QbSourceRenameService:
             "error": str(error or "")[:500],
             "rolled_back": bool(rolled_back),
             "rollback_errors": list(rollback_errors),
+            **({"edition_labels": edition_labels} if edition_labels is not None else {}),
         }
 
 
